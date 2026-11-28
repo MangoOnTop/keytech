@@ -454,7 +454,7 @@ static void drawController(Graphics& g, float cx, float cy, float s, int player,
         {  45,  54 }, {  28,  53 }, {   0,  53 }
     };
     const int half = (int)(sizeof(kShell) / sizeof(kShell[0]));
-    PointF shellPts[64];
+    PointF shellPts[48];
     for (int i = 0; i < half; ++i) shellPts[i] = P(kShell[i][0], kShell[i][1]);
     for (int i = 1; i < half - 1; ++i) {
         int src = half - 1 - i;
