@@ -53,6 +53,7 @@ static const std::vector<Mapping> g_defaultMappings = {
 };
 
 std::vector<Mapping> mappings = g_defaultMappings;
+int g_overlayOpacity = 220;
 
 std::string getKeyName(int vk) {
     if (vk == 0) return "Unbound";
@@ -212,11 +213,15 @@ bool loadConfig(const string& path) {
 
     if (loaded.empty()) return false;
     mappings = loaded;
+
+    int opacity = data.value("overlayOpacity", g_overlayOpacity);
+    if (opacity >= 100 && opacity <= 255) g_overlayOpacity = opacity;
     return true;
 }
 
 bool saveConfig(const string& path) {
     json data;
+    data["overlayOpacity"] = g_overlayOpacity;
     data["mappings"] = json::array();
 
     for (const Mapping& m : mappings) {
