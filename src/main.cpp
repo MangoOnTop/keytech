@@ -3,7 +3,7 @@
 #include <iostream>
 #include <thread>
 #include <atomic>
-#include <urlmon.h>
+#include <shellapi.h>
 #include <ViGEm/Client.h>
 #include "mapping.h"
 #include "ui.h"
@@ -181,47 +181,20 @@ bool connectViGEm() {
     return false;
 }
 
-DWORD WINAPI autoInstallViGEmWorker(LPVOID) {
-    triggerToast(g_state, "Downloading the ViGEmBus installer…");
-    if (g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE);
+static const char* kViGEmDownloadPage = "https://github.com/nefarius/ViGEmBus/releases/latest";
 
-    char tempDir[MAX_PATH];
-    GetTempPathA(MAX_PATH, tempDir);
-    std::string installerPath = std::string(tempDir) + "ViGEmBus_Setup.exe";
+// Opens the official driver page in the user's browser. KEYTECH never downloads or
+// elevates anything by itself, so the user stays in control of what gets installed.
+void openViGEmDownloadPage() {
+    ShellExecuteA(NULL, "open", kViGEmDownloadPage, NULL, NULL, SW_SHOWNORMAL);
+}
 
-    const char* url = "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe";
-    bool downloaded = false;
-
-    if (SUCCEEDED(URLDownloadToFileA(NULL, url, installerPath.c_str(), 0, NULL))) {
-        downloaded = true;
-    } else {
-        std::string cmd = "curl.exe -L -s -o \"" + installerPath + "\" \"" + std::string(url) + "\"";
-        if (system(cmd.c_str()) == 0) downloaded = true;
-    }
-
-    if (downloaded) {
-        triggerToast(g_state, "Installing the driver — approve the Windows prompt");
-        if (g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE);
-
-        SHELLEXECUTEINFOA sei = { sizeof(sei) };
-        sei.fMask = SEE_MASK_NOCLOSEPROCESS;
-        sei.lpVerb = "runas";
-        sei.lpFile = installerPath.c_str();
-        sei.lpParameters = "/passive /norestart";
-        sei.nShow = SW_SHOWNORMAL;
-        if (ShellExecuteExA(&sei)) {
-            WaitForSingleObject(sei.hProcess, 180000);
-            CloseHandle(sei.hProcess);
-            DeleteFileA(installerPath.c_str());
-        }
-    }
-
+DWORD WINAPI driverRecheckWorker(LPVOID) {
     if (connectViGEm()) {
-        triggerToast(g_state, "ViGEmBus connected — both gamepads are active");
+        triggerToast(g_state, "Driver found — both gamepads are ready");
     } else {
-        triggerToast(g_state, "Could not connect to the ViGEmBus driver");
+        triggerToast(g_state, "Not found yet. Finish the driver setup, then check again.", true);
     }
-
     if (g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE);
     return 0;
 }
@@ -264,8 +237,23 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 // Toggle F10 Overlay
                 toggleOverlayMode();
             } else if (LOWORD(wParam) == 1003) {
-                // Auto-install ViGEmBus driver
-                CreateThread(NULL, 0, autoInstallViGEmWorker, NULL, 0, NULL);
+                // Open the official ViGEmBus page — no silent download, no UAC surprise
+                openViGEmDownloadPage();
+            } else if (LOWORD(wParam) == 1004) {
+                // Look again after the user has finished the driver setup
+                if (!g_state.vigemConnected) {
+                    triggerToast(g_state, "Looking for the driver…");
+                    CreateThread(NULL, 0, driverRecheckWorker, NULL, 0, NULL);
+                    InvalidateRect(hwnd, NULL, FALSE);
+                }
+            }
+            return 0;
+        }
+
+        case WM_KEYDOWN: {
+            // Esc leaves the overlay once the user has clicked into it
+            if (wParam == VK_ESCAPE && g_state.isOverlayMode) {
+                toggleOverlayMode();
             }
             return 0;
         }
@@ -334,75 +322,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 }
 
-// Startup driver install prompt — runs synchronously before the window is created
-bool tryInstallViGEmAtStartup() {
-    int choice = MessageBoxA(
-        NULL,
-        "KEYTECH needs the ViGEmBus driver to create virtual controllers.\n\n"
-        "Download and install it now?",
-        "KEYTECH \xE2\x80\x94 ViGEmBus Driver Required",
-        MB_YESNO | MB_ICONQUESTION
-    );
-
-    if (choice != IDYES) return false; // user declined — caller should exit
-
-    // Download installer to temp folder
-    char tempDir[MAX_PATH];
-    GetTempPathA(MAX_PATH, tempDir);
-    std::string installerPath = std::string(tempDir) + "ViGEmBus_Setup.exe";
-
-    const char* url = "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe";
-    bool downloaded = false;
-
-    if (SUCCEEDED(URLDownloadToFileA(NULL, url, installerPath.c_str(), 0, NULL))) {
-        downloaded = true;
-    } else {
-        std::string cmd = "curl.exe -L -s -o \"" + installerPath + "\" \"" + std::string(url) + "\"";
-        if (system(cmd.c_str()) == 0) downloaded = true;
-    }
-
-    if (!downloaded) {
-        MessageBoxA(
-            NULL,
-            "Could not download the ViGEmBus driver.\n\n"
-            "Please download it manually from:\n"
-            "https://github.com/nefarius/ViGEmBus/releases/latest",
-            "KEYTECH — Download Failed",
-            MB_OK | MB_ICONERROR
-        );
-        return false; // caller should exit
-    }
-
-    // Run installer elevated
-    SHELLEXECUTEINFOA sei = { sizeof(sei) };
-    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
-    sei.lpVerb = "runas";
-    sei.lpFile = installerPath.c_str();
-    sei.lpParameters = "/passive /norestart";
-    sei.nShow = SW_SHOWNORMAL;
-
-    if (ShellExecuteExA(&sei)) {
-        WaitForSingleObject(sei.hProcess, 180000);
-        CloseHandle(sei.hProcess);
-    }
-
-    DeleteFileA(installerPath.c_str());
-
-    // Retry connection
-    if (connectViGEm()) {
-        return true; // success — continue launching
-    }
-
-    MessageBoxA(
-        NULL,
-        "ViGEmBus driver installed but could not connect.\n\n"
-        "Please restart your PC and reopen KEYTECH.",
-        "KEYTECH — Restart Required",
-        MB_OK | MB_ICONWARNING
-    );
-    return false; // caller should exit
-}
-
 // Application Entry Point
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
     (void)hPrevInstance;
@@ -416,13 +335,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     // 2. Initialize GDI+
     initGDIPlus();
 
-    // 3. Connect to ViGEmBus (checks if driver is installed)
-    if (!connectViGEm()) {
-        if (!tryInstallViGEmAtStartup()) {
-            shutdownGDIPlus();
-            return 0;
-        }
-    }
+    // 3. Connect to ViGEmBus. The window opens either way: without the driver the app
+    //    shows a calm in-app banner instead of a blocking installer prompt.
+    connectViGEm();
+    g_state.overlayOpacity = g_overlayOpacity;
 
     // 4. Register Win32 Window Class
     WNDCLASSEX wc = {};
