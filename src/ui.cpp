@@ -21,9 +21,10 @@ void shutdownGDIPlus() {
     }
 }
 
-void triggerToast(AppState& state, const std::string& msg) {
+void triggerToast(AppState& state, const std::string& msg, bool isError) {
     state.toastMessage = msg;
     state.toastTimestamp = GetTickCount();
+    state.toastIsError = isError;
 }
 
 // -------------------------------------------------------------
@@ -216,6 +217,24 @@ static void iconSliders(Graphics& g, float x, float y, const Color& c) {
     g.DrawEllipse(&ring, x + 2.8f, y + 8.4f, 5.2f, 5.2f);
 }
 
+static void iconShield(Graphics& g, float x, float y, const Color& c) {
+    Pen pen(c, 1.3f);
+    pen.SetLineJoin(LineJoinRound);
+    PointF pts[6] = {
+        PointF(x + 8.0f,  y + 2.2f), PointF(x + 13.6f, y + 4.6f), PointF(x + 13.6f, y + 9.0f),
+        PointF(x + 8.0f,  y + 14.8f), PointF(x + 2.4f,  y + 9.0f), PointF(x + 2.4f,  y + 4.6f)
+    };
+    GraphicsPath path;
+    path.AddPolygon(pts, 6);
+    g.DrawPath(&pen, &path);
+
+    Pen tick(c, 1.2f);
+    tick.SetStartCap(LineCapRound);
+    tick.SetEndCap(LineCapRound);
+    PointF check[3] = { PointF(x + 5.6f, y + 8.2f), PointF(x + 7.4f, y + 10.2f), PointF(x + 10.6f, y + 6.2f) };
+    g.DrawLines(&tick, check, 3);
+}
+
 static void iconCrossMark(Graphics& g, float cx, float cy, float len, float thick, const Color& c) {
     fillRound(g, c, RectF(cx - len * 0.5f, cy - thick * 0.5f, len, thick), thick * 0.5f);
     fillRound(g, c, RectF(cx - thick * 0.5f, cy - len * 0.5f, thick, len), thick * 0.5f);
@@ -289,12 +308,14 @@ static void drawSegmented(Graphics& g, const RectF& box, const RectF seg[4], con
 // Layout (single source of truth for drawing and hit-testing)
 // -------------------------------------------------------------
 struct AppLayout {
-    RectF nav[3];
+    RectF nav[4];
     RectF overlayBtn;
     RectF ctrlRow;
     RectF driverRow;
 
     RectF banner;
+    RectF bannerPrimary;
+    RectF bannerSecondary;
     bool  hasBanner = false;
 
     float cx = 0.0f;   // content left
@@ -315,6 +336,9 @@ struct AppLayout {
 
     RectF overlayRestore;
     RectF overlayClose;
+
+    RectF helpOpen;
+    RectF helpCheck;
 };
 
 static AppLayout computeLayout(int width, int height, const AppState& state) {
@@ -323,7 +347,7 @@ static AppLayout computeLayout(int width, int height, const AppState& state) {
     L.cw = (float)width - L.cx - PAD;
 
     float navY = 88.0f;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         L.nav[i] = RectF(14.0f, navY + i * 40.0f, SIDEBAR_W - 28.0f, 34.0f);
     }
     L.ctrlRow = RectF(14.0f, height - 96.0f, SIDEBAR_W - 28.0f, 30.0f);
@@ -333,9 +357,13 @@ static AppLayout computeLayout(int width, int height, const AppState& state) {
 
     if (!state.vigemConnected) {
         L.hasBanner = true;
-        L.banner = RectF(L.cx, BODY_TOP, L.cw, 48.0f);
+        L.banner = RectF(L.cx, BODY_TOP, L.cw, 62.0f);
+        L.bannerSecondary = RectF(L.banner.X + L.banner.Width - 16.0f - 104.0f,
+                                  L.banner.Y + 17.0f, 104.0f, 28.0f);
+        L.bannerPrimary = RectF(L.bannerSecondary.X - 10.0f - 152.0f,
+                                L.bannerSecondary.Y, 152.0f, 28.0f);
     }
-    L.cardTop = BODY_TOP + (L.hasBanner ? 60.0f : 0.0f);
+    L.cardTop = BODY_TOP + (L.hasBanner ? 74.0f : 0.0f);
 
     if (state.currentTab == TAB_KEYBINDS) {
         L.hasDup = hasDuplicates();
@@ -367,6 +395,10 @@ static AppLayout computeLayout(int width, int height, const AppState& state) {
         }
         float card3Y = y + 148.0f + 16.0f + 176.0f + 16.0f;
         L.quitBtn = RectF((float)width - PAD - 20.0f - 92.0f, card3Y + 24.0f, 92.0f, 32.0f);
+    } else if (state.currentTab == TAB_HELP) {
+        float btnY = BODY_TOP + 284.0f + 100.0f;
+        L.helpOpen  = RectF((float)width - PAD - 20.0f - 168.0f, btnY, 168.0f, 32.0f);
+        L.helpCheck = RectF(L.helpOpen.X - 10.0f - 124.0f, btnY, 124.0f, 32.0f);
     }
 
     L.overlayClose   = RectF((float)width - 40.0f, 11.0f, 28.0f, 28.0f);
@@ -559,11 +591,11 @@ static void drawSidebar(Graphics& g, int width, int height, const AppState& stat
     text(g, L"Gamepad hub", captionFont, RectF(58, 37, 130, 14), C::TextMuted);
 
     // Navigation
-    const wchar_t* labels[3] = { L"Live input", L"Key mapping", L"Settings" };
+    const wchar_t* labels[4] = { L"Live input", L"Key mapping", L"Settings", L"Help & safety" };
     Font navFont(L"Segoe UI", 11.5f, FontStyleRegular, UnitPixel);
     Font navFontSel(L"Segoe UI", 11.5f, FontStyleBold, UnitPixel);
 
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         bool sel = (state.currentTab == (AppTab)i);
         bool hov = over(state, L.nav[i]);
         if (sel) {
@@ -578,7 +610,8 @@ static void drawSidebar(Graphics& g, int width, int height, const AppState& stat
         float iy = L.nav[i].Y + 9.0f;
         if (i == 0) iconGamepad(g, ix, iy, iconColor);
         else if (i == 1) iconKeyboard(g, ix, iy, iconColor);
-        else iconSliders(g, ix, iy, iconColor);
+        else if (i == 2) iconSliders(g, ix, iy, iconColor);
+        else iconShield(g, ix, iy, iconColor);
 
         text(g, labels[i], sel ? navFontSel : navFont,
              RectF(L.nav[i].X + 40.0f, L.nav[i].Y, L.nav[i].Width - 48.0f, L.nav[i].Height),
@@ -586,7 +619,7 @@ static void drawSidebar(Graphics& g, int width, int height, const AppState& stat
     }
 
     // Shortcuts block
-    float sepY = 222.0f;
+    float sepY = 258.0f;
     Pen sep(C::Border);
     g.DrawLine(&sep, 16.0f, sepY, SIDEBAR_W - 16.0f, sepY);
 
@@ -619,11 +652,13 @@ static void drawSidebar(Graphics& g, int width, int height, const AppState& stat
          RectF(L.ctrlRow.X, L.ctrlRow.Y, L.ctrlRow.Width - 6.0f, 30), ctrlCol, StringAlignmentFar);
 
     // Driver
-    Color drvCol = state.vigemConnected ? C::Green : C::Amber;
+    bool drvHover = over(state, L.driverRow) && !state.vigemConnected;
+    if (drvHover) fillRound(g, alpha(Color(255, 255, 255, 255), 10), L.driverRow, 7.0f);
+    Color drvCol = state.vigemConnected ? C::Green : C::TextMuted;
     SolidBrush dot2(drvCol);
     g.FillEllipse(&dot2, L.driverRow.X + 4.0f, L.driverRow.Y + 13.0f, 6.0f, 6.0f);
     text(g, L"ViGEmBus", statusLabel, RectF(L.driverRow.X + 18.0f, L.driverRow.Y, 90, 30), C::TextSecond);
-    text(g, state.vigemConnected ? L"Online" : L"Install",
+    text(g, state.vigemConnected ? L"Online" : L"Get driver",
          statusValue, RectF(L.driverRow.X, L.driverRow.Y, L.driverRow.Width - 6.0f, 30),
          state.vigemConnected ? drvCol : C::P1, StringAlignmentFar);
 }
@@ -640,6 +675,9 @@ static void drawPageHeader(Graphics& g, int width, const AppState& state, const 
     } else if (state.currentTab == TAB_SETTINGS) {
         title = L"Settings";
         subtitle = L"Overlay appearance and application options.";
+    } else if (state.currentTab == TAB_HELP) {
+        title = L"Help & safety";
+        subtitle = L"Plain answers about the driver, your privacy and Windows warnings.";
     }
 
     Font titleFont(L"Segoe UI", 19.0f, FontStyleBold, UnitPixel);
@@ -671,17 +709,17 @@ static void drawOverview(Graphics& g, int height, const AppState& state, const A
 
     if (L.hasBanner) {
         RectF b = L.banner;
-        fillRound(g, alpha(C::Amber, 18), b, 10.0f);
-        strokeRound(g, alpha(C::Amber, 90), b, 10.0f);
+        fillRound(g, alpha(C::P1, 20), b, 10.0f);
+        strokeRound(g, alpha(C::P1, 80), b, 10.0f);
 
         Font f(L"Segoe UI", 11.5f, FontStyleBold, UnitPixel);
-        Font fs(L"Segoe UI", 11.0f, FontStyleRegular, UnitPixel);
-        text(g, L"ViGEmBus is not installed", f, RectF(b.X + 18, b.Y + 7, 320, 16), C::Amber);
-        text(g, L"Virtual controllers need the driver before they can appear in games.", fs,
-             RectF(b.X + 18, b.Y + 25, 420, 16), C::TextSecond);
+        Font fs(L"Segoe UI", 10.5f, FontStyleRegular, UnitPixel);
+        text(g, L"Gamepad driver not set up yet", f, RectF(b.X + 18, b.Y + 10, 290, 16), C::Text);
+        text(g, L"Needs ViGEmBus — free, Microsoft-signed, about a minute.", fs,
+             RectF(b.X + 18, b.Y + 30, 350, 16), C::TextSecond);
 
-        RectF btn(b.X + b.Width - 118.0f, b.Y + 11.0f, 100.0f, 26.0f);
-        drawButton(g, btn, L"Install", true, C::Amber, over(state, b));
+        drawButton(g, L.bannerPrimary, L"Open download page", true, C::P1, over(state, L.bannerPrimary));
+        drawButton(g, L.bannerSecondary, L"Check again", false, C::P1, over(state, L.bannerSecondary));
     }
 
     float cardH = (float)height - top - 52.0f;
@@ -883,6 +921,45 @@ static void drawSettings(Graphics& g, const AppState& state, const AppLayout& L)
 }
 
 // -------------------------------------------------------------
+// Help & safety
+// -------------------------------------------------------------
+static void drawHelp(Graphics& g, const AppState& state, const AppLayout& L) {
+    Font titleFont(L"Segoe UI", 13.0f, FontStyleBold, UnitPixel);
+    Font bodyFont(L"Segoe UI", 11.5f, FontStyleRegular, UnitPixel);
+
+    auto bullet = [&](const RectF& card, float y, const wchar_t* s) {
+        SolidBrush dot(alpha(C::P1, 210));
+        g.FillEllipse(&dot, card.X + 22.0f, y + 6.0f, 4.0f, 4.0f);
+        text(g, s, bodyFont, RectF(card.X + 36.0f, y - 2.0f, card.Width - 60.0f, 22.0f), C::TextSecond);
+    };
+
+    RectF c1(L.cx, BODY_TOP, L.cw, 126.0f);
+    drawCard(g, c1);
+    text(g, L"Is this safe?", titleFont, RectF(c1.X + 20, c1.Y + 16, c1.Width - 40, 18), C::Text);
+    bullet(c1, c1.Y + 46.0f, L"KEYTECH only creates two virtual Xbox controllers. It changes nothing else on your PC.");
+    bullet(c1, c1.Y + 76.0f, L"ViGEmBus is an open-source driver signed by Microsoft, used by players all over the world.");
+
+    RectF c2(L.cx, BODY_TOP + 142.0f, L.cw, 126.0f);
+    drawCard(g, c2);
+    text(g, L"Your privacy", titleFont, RectF(c2.X + 20, c2.Y + 16, c2.Width - 40, 18), C::Text);
+    bullet(c2, c2.Y + 46.0f, L"No account, no analytics, no telemetry, no network. The app works completely offline.");
+    bullet(c2, c2.Y + 76.0f, L"Your bindings and overlay settings are stored in config.json next to the app.");
+
+    RectF c3(L.cx, BODY_TOP + 284.0f, L.cw, 150.0f);
+    drawCard(g, c3);
+    text(g, L"If Windows warns you", titleFont, RectF(c3.X + 20, c3.Y + 16, c3.Width - 40, 18), C::Text);
+    bullet(c3, c3.Y + 46.0f, L"SmartScreen flags small apps without a paid publisher certificate. Choose More info, then Run anyway.");
+    bullet(c3, c3.Y + 74.0f, L"Only run the driver installer from the official page below. KEYTECH never downloads anything itself.");
+
+    drawButton(g, L.helpCheck, L"Check again", false, C::P1, over(state, L.helpCheck));
+    drawButton(g, L.helpOpen, L"Open download page", true, C::P1, over(state, L.helpOpen));
+
+    Font footFont(L"Segoe UI", 10.5f, FontStyleRegular, UnitPixel);
+    text(g, L"Free and open source  ·  Windows 10 & 11", footFont,
+         RectF(L.cx, c3.Y + c3.Height + 26.0f, L.cw, 16.0f), C::TextFaint);
+}
+
+// -------------------------------------------------------------
 // Toast
 // -------------------------------------------------------------
 static void drawToast(Graphics& g, int width, int height, const AppState& state) {
@@ -903,9 +980,14 @@ static void drawToast(Graphics& g, int width, int height, const AppState& state)
     fillRound(g, C::SurfaceAlt, box, 10.0f);
     strokeRound(g, C::BorderStrong, box, 10.0f);
 
-    SolidBrush circle(alpha(C::Green, 34));
+    Color tint = state.toastIsError ? C::Amber : C::Green;
+    SolidBrush circle(alpha(tint, 34));
     g.FillEllipse(&circle, box.X + 14.0f, box.Y + 12.0f, 16.0f, 16.0f);
-    iconCheck(g, box.X + 22.0f, box.Y + 20.0f, 4.0f, C::Green, 1.6f);
+    if (state.toastIsError) {
+        iconClose(g, box.X + 22.0f, box.Y + 20.0f, 3.6f, tint, 1.6f);
+    } else {
+        iconCheck(g, box.X + 22.0f, box.Y + 20.0f, 4.0f, tint, 1.6f);
+    }
 
     text(g, msg, font, RectF(box.X + 40.0f, box.Y, box.Width - 54.0f, box.Height), C::Text);
 }
@@ -1000,6 +1082,7 @@ void renderApp(HWND hwnd, HDC hdc, int width, int height, AppState& state) {
             case TAB_DASHBOARD: drawOverview(g, height, state, L); break;
             case TAB_KEYBINDS:  drawKeybinds(g, height, state, L); break;
             case TAB_SETTINGS:  drawSettings(g, state, L); break;
+            case TAB_HELP:      drawHelp(g, state, L); break;
         }
 
         drawToast(g, width, height, state);
@@ -1046,7 +1129,7 @@ void handleUIMouseDown(HWND hwnd, int x, int y, AppState& state) {
     }
 
     // Sidebar navigation
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         if (L.nav[i].Contains((REAL)x, (REAL)y)) {
             state.currentTab = (AppTab)i;
             state.rebindingPlayer = -1;
@@ -1071,9 +1154,26 @@ void handleUIMouseDown(HWND hwnd, int x, int y, AppState& state) {
         return;
     }
 
-    if (L.hasBanner && !state.vigemConnected && L.banner.Contains((REAL)x, (REAL)y)) {
-        PostMessage(hwnd, WM_COMMAND, 1003, 0);
-        return;
+    if (L.hasBanner && !state.vigemConnected) {
+        if (L.bannerPrimary.Contains((REAL)x, (REAL)y)) {
+            PostMessage(hwnd, WM_COMMAND, 1003, 0);
+            return;
+        }
+        if (L.bannerSecondary.Contains((REAL)x, (REAL)y)) {
+            PostMessage(hwnd, WM_COMMAND, 1004, 0);
+            return;
+        }
+    }
+
+    if (state.currentTab == TAB_HELP) {
+        if (L.helpOpen.Contains((REAL)x, (REAL)y)) {
+            PostMessage(hwnd, WM_COMMAND, 1003, 0);
+            return;
+        }
+        if (L.helpCheck.Contains((REAL)x, (REAL)y)) {
+            PostMessage(hwnd, WM_COMMAND, 1004, 0);
+            return;
+        }
     }
 
     if (state.currentTab == TAB_KEYBINDS) {
@@ -1090,9 +1190,9 @@ void handleUIMouseDown(HWND hwnd, int x, int y, AppState& state) {
 
         if (L.saveBtn.Contains((REAL)x, (REAL)y)) {
             if (saveConfig("config.json")) {
-                triggerToast(state, "Changes saved to config.json");
+                triggerToast(state, "Saved — your bindings are kept on this PC");
             } else {
-                triggerToast(state, "Could not save config.json");
+                triggerToast(state, "Couldn't save — the app folder may be read-only", true);
             }
             InvalidateRect(hwnd, NULL, FALSE);
             return;
@@ -1113,7 +1213,9 @@ void handleUIMouseDown(HWND hwnd, int x, int y, AppState& state) {
         for (int i = 0; i < 4; ++i) {
             if (L.seg[i].Contains((REAL)x, (REAL)y)) {
                 state.overlayOpacity = opacities[i];
-                triggerToast(state, "Overlay opacity updated");
+                g_overlayOpacity = opacities[i];
+                saveConfig("config.json");
+                triggerToast(state, "Overlay opacity updated — remembered for next time");
                 InvalidateRect(hwnd, NULL, FALSE);
                 return;
             }
@@ -1147,12 +1249,19 @@ void handleUIMouseMove(HWND hwnd, int x, int y, AppState& state) {
         clickable = L.overlayClose.Contains((REAL)x, (REAL)y) || L.overlayRestore.Contains((REAL)x, (REAL)y);
         if (y < 44) clickable = true;
     } else {
-        for (int i = 0; i < 3; ++i) if (L.nav[i].Contains((REAL)x, (REAL)y)) clickable = true;
+        for (int i = 0; i < 4; ++i) if (L.nav[i].Contains((REAL)x, (REAL)y)) clickable = true;
         clickable = clickable || L.overlayBtn.Contains((REAL)x, (REAL)y)
                              || L.ctrlRow.Contains((REAL)x, (REAL)y);
         if (!state.vigemConnected) {
-            clickable = clickable || L.driverRow.Contains((REAL)x, (REAL)y)
-                                 || (L.hasBanner && L.banner.Contains((REAL)x, (REAL)y));
+            clickable = clickable || L.driverRow.Contains((REAL)x, (REAL)y);
+            if (L.hasBanner) {
+                clickable = clickable || L.bannerPrimary.Contains((REAL)x, (REAL)y)
+                                     || L.bannerSecondary.Contains((REAL)x, (REAL)y);
+            }
+        }
+        if (state.currentTab == TAB_HELP) {
+            clickable = clickable || L.helpOpen.Contains((REAL)x, (REAL)y)
+                                 || L.helpCheck.Contains((REAL)x, (REAL)y);
         }
         if (state.currentTab == TAB_KEYBINDS) {
             clickable = clickable || L.saveBtn.Contains((REAL)x, (REAL)y)
