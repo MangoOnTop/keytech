@@ -8,7 +8,8 @@
 enum AppTab {
     TAB_DASHBOARD = 0,
     TAB_KEYBINDS  = 1,
-    TAB_SETTINGS  = 2
+    TAB_SETTINGS  = 2,
+    TAB_HELP      = 3
 };
 
 struct AppState {
@@ -27,6 +28,7 @@ struct AppState {
     // Status feedback
     std::string toastMessage = "";
     DWORD toastTimestamp = 0;
+    bool toastIsError = false;
 
     // Overlay settings
     int overlayOpacity = 220;         // 100-255 (alpha)
@@ -49,4 +51,4 @@ void renderApp(HWND hwnd, HDC hdc, int width, int height, AppState& state);
 void handleUIMouseDown(HWND hwnd, int x, int y, AppState& state);
 void handleUIMouseMove(HWND hwnd, int x, int y, AppState& state);
 void handleUIMouseUp(HWND hwnd, int x, int y, AppState& state);
-void triggerToast(AppState& state, const std::string& msg);
+void triggerToast(AppState& state, const std::string& msg, bool isError = false);
