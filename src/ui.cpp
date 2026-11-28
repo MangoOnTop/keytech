@@ -466,7 +466,8 @@ static void drawController(Graphics& g, float cx, float cy, float s, int player,
     pathPen(body, ink, false);
 
     // ---------------------------------------------------------
-    // Triggers (tall pills) and bumpers (flat pills), floating above
+    // Triggers (tall pills) float above; bumpers (flat pills) sit flush
+    // on the shell's top edge.
     // ---------------------------------------------------------
     auto trigger = [&](float ox, bool pressed) {
         GraphicsPath p;
@@ -479,10 +480,10 @@ static void drawController(Graphics& g, float cx, float cy, float s, int player,
     auto bumper = [&](float ox, WORD mask, const wchar_t* label) {
         bool pressed = (report.wButtons & mask) != 0;
         GraphicsPath p;
-        addRoundedRect(p, R(ox - 15, -92, 30, 15), 7.5f * s);
+        addRoundedRect(p, R(ox - 15, -86, 30, 15), 7.5f * s);
         pathPen(p, ink, pressed);
         Font f(L"Segoe UI", std::max(6.5f, 7.5f * s), FontStyleBold, UnitPixel);
-        text(g, label, f, R(ox - 15, -92, 30, 15),
+        text(g, label, f, R(ox - 15, -86, 30, 15),
              pressed ? Color(255, 14, 17, 22) : C::TextMuted, StringAlignmentCenter);
     };
     bumper(-51.0f, XUSB_GAMEPAD_LEFT_SHOULDER, L"LB");
