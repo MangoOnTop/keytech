@@ -19,6 +19,9 @@ struct ButtonMeta {
 extern std::vector<Mapping> mappings;
 extern const std::vector<ButtonMeta> g_availableButtons;
 
+// Overlay opacity (100-255), stored next to the bindings so it survives restarts
+extern int g_overlayOpacity;
+
 // Helper functions
 std::string getKeyName(int vkCode);
 bool isMapped(DWORD vk);
