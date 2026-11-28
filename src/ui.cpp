@@ -410,44 +410,51 @@ static AppLayout computeLayout(int width, int height, const AppState& state) {
 // Controller illustration
 // -------------------------------------------------------------
 static void drawController(Graphics& g, float cx, float cy, float s, int player, const XUSB_REPORT& report) {
-    Color accent = (player == 0) ? C::P1 : C::P2;
-    auto penW = [&](float w) { return std::max(1.0f, w * s); };
+    const Color accent = (player == 0) ? C::P1 : C::P2;
+    // Line-art style: one stroke weight, one ink colour, no fills unless a
+    // control is pressed. Matches the flat product-illustration reference.
+    const Color ink(255, 154, 163, 178);
+    const float lw = std::max(1.3f, 1.65f * s);
+
     auto P = [&](float x, float y) { return PointF(cx + x * s, cy + y * s); };
-
-    // ---------------------------------------------------------
-    // Triggers and bumpers, floating above the shell
-    // ---------------------------------------------------------
-    auto triggerCap = [&](float ox) {
-        RectF r(cx + ox * s, cy - 114 * s, 30 * s, 26 * s);
-        fillRound(g, Color(255, 26, 30, 36), r, 11 * s);
-        strokeRound(g, Color(255, 54, 60, 70), r, 11 * s, penW(1.0f));
+    auto R = [&](float x, float y, float w, float h) {
+        return RectF(cx + x * s, cy + y * s, w * s, h * s);
     };
-    triggerCap(-100.0f);
-    triggerCap(70.0f);
-
-    auto bumper = [&](float ox, WORD mask, const wchar_t* label) {
-        bool pressed = (report.wButtons & mask) != 0;
-        RectF r(cx + ox * s, cy - 84 * s, 36 * s, 13 * s);
-        fillRound(g, pressed ? alpha(accent, 235) : Color(255, 32, 37, 44), r, 6 * s);
-        strokeRound(g, pressed ? accent : Color(255, 52, 58, 68), r, 6 * s, penW(1.0f));
-        Font f(L"Segoe UI", std::max(6.0f, 7.5f * s), FontStyleBold, UnitPixel);
-        text(g, label, f, r, pressed ? Color(255, 12, 15, 20) : C::TextMuted, StringAlignmentCenter);
+    auto pathPen = [&](GraphicsPath& path, const Color& c, bool pressed) {
+        if (pressed) {
+            SolidBrush fill(alpha(accent, 58));
+            g.FillPath(&fill, &path);
+        }
+        Pen pen(pressed ? accent : c, lw);
+        pen.SetLineJoin(LineJoinRound);
+        pen.SetStartCap(LineCapRound);
+        pen.SetEndCap(LineCapRound);
+        g.DrawPath(&pen, &path);
     };
-    bumper(-92.0f, XUSB_GAMEPAD_LEFT_SHOULDER, L"LB");
-    bumper(56.0f, XUSB_GAMEPAD_RIGHT_SHOULDER, L"RB");
+    auto circle = [&](float x, float y, float r, const Color& c, bool pressed) {
+        RectF box(cx + (x - r) * s, cy + (y - r) * s, r * 2 * s, r * 2 * s);
+        if (pressed) {
+            SolidBrush fill(alpha(accent, 58));
+            g.FillEllipse(&fill, box);
+        }
+        Pen pen(pressed ? accent : c, lw);
+        g.DrawEllipse(&pen, box);
+    };
 
     // ---------------------------------------------------------
-    // Shell
+    // Shell: wide body, near-flat domed top, sides that swell out low,
+    // wide short grips and a broad shallow arch between them.
+    // Half profile (x >= 0), mirrored below. Outline runs y -70..100.
     // ---------------------------------------------------------
-    // Gamepad silhouette: flat top, shoulders that round into the widest
-    // point, then two grips; the only notch is the arch between the grips.
     static const float kShell[][2] = {
-        {   0, -66 }, {  46, -66 }, {  84, -60 }, { 110, -44 }, { 122, -18 }, { 126,   8 },
-        { 124,  34 }, { 118,  58 }, { 108,  78 }, {  92,  90 }, {  76,  96 }, {  62,  92 },
-        {  55,  78 }, {  50,  60 }, {  44,  44 }, {  34,  30 }, {  18,  24 }, {   0,  24 }
+        {   0, -70 }, {  24, -70 }, {  48, -70 }, {  63, -69 }, {  76, -66 }, {  87, -60 },
+        {  97, -51 }, { 103, -38 }, { 107, -24 }, { 112,  -8 }, { 116,   8 }, { 121,  24 },
+        { 126,  44 }, { 130,  62 }, { 129,  80 }, { 124,  93 }, { 116,  99.5f }, { 105, 101 },
+        {  96,  98 }, {  88,  93 }, {  79,  84 }, {  72,  72 }, {  64,  64 }, {  55,  57 },
+        {  45,  54 }, {  28,  53 }, {   0,  53 }
     };
     const int half = (int)(sizeof(kShell) / sizeof(kShell[0]));
-    PointF shellPts[34];
+    PointF shellPts[64];
     for (int i = 0; i < half; ++i) shellPts[i] = P(kShell[i][0], kShell[i][1]);
     for (int i = 1; i < half - 1; ++i) {
         int src = half - 1 - i;
@@ -456,117 +463,97 @@ static void drawController(Graphics& g, float cx, float cy, float s, int player,
 
     GraphicsPath body;
     addSmoothPath(body, shellPts, half * 2 - 2);
-
-    GraphicsPath* shadow = body.Clone();
-    Matrix offset;
-    offset.Translate(0, 6 * s);
-    shadow->Transform(&offset);
-    SolidBrush shadowBrush(Color(64, 0, 0, 0));
-    g.FillPath(&shadowBrush, shadow);
-    delete shadow;
-
-    RectF bounds(cx - 128*s, cy - 68*s, 256*s, 168*s);
-    LinearGradientBrush chassis(bounds, Color(255, 39, 44, 53), Color(255, 22, 25, 31), LinearGradientModeVertical);
-    g.FillPath(&chassis, &body);
-    Pen rim(Color(255, 74, 82, 95), penW(1.2f));
-    rim.SetLineJoin(LineJoinRound);
-    g.DrawPath(&rim, &body);
+    pathPen(body, ink, false);
 
     // ---------------------------------------------------------
-    // Analog sticks (open rings, like the reference)
+    // Triggers (tall pills) and bumpers (flat pills), floating above
     // ---------------------------------------------------------
-    auto stick = [&](float sx, float sy) {
-        float R = 20 * s;
-
-        SolidBrush well(Color(255, 15, 18, 23));
-        g.FillEllipse(&well, sx - R, sy - R, R * 2, R * 2);
-        Pen rimPen(Color(255, 56, 63, 74), penW(1.2f));
-        g.DrawEllipse(&rimPen, sx - R, sy - R, R * 2, R * 2);
-
-        float ir = R * 0.62f;
-        SolidBrush cap(Color(255, 34, 39, 47));
-        g.FillEllipse(&cap, sx - ir, sy - ir, ir * 2, ir * 2);
-        Pen capRim(Color(255, 78, 86, 99), penW(1.0f));
-        g.DrawEllipse(&capRim, sx - ir, sy - ir, ir * 2, ir * 2);
-
-        Pen sheen(Color(40, 255, 255, 255), penW(1.1f));
-        g.DrawArc(&sheen, sx - ir + 2*s, sy - ir + 2*s, (ir - 2*s) * 2, (ir - 2*s) * 2, 200.0f, 120.0f);
+    auto trigger = [&](float ox, bool pressed) {
+        GraphicsPath p;
+        addRoundedRect(p, R(ox - 11, -123, 22, 26), 10 * s);
+        pathPen(p, ink, pressed);
     };
-    stick(cx - 56 * s, cy - 20 * s);
-    stick(cx + 52 * s, cy + 30 * s);
+    trigger(-51.0f, report.bLeftTrigger > 40);
+    trigger(51.0f, report.bRightTrigger > 40);
+
+    auto bumper = [&](float ox, WORD mask, const wchar_t* label) {
+        bool pressed = (report.wButtons & mask) != 0;
+        GraphicsPath p;
+        addRoundedRect(p, R(ox - 15, -92, 30, 15), 7.5f * s);
+        pathPen(p, ink, pressed);
+        Font f(L"Segoe UI", std::max(6.5f, 7.5f * s), FontStyleBold, UnitPixel);
+        text(g, label, f, R(ox - 15, -92, 30, 15),
+             pressed ? Color(255, 14, 17, 22) : C::TextMuted, StringAlignmentCenter);
+    };
+    bumper(-51.0f, XUSB_GAMEPAD_LEFT_SHOULDER, L"LB");
+    bumper(51.0f, XUSB_GAMEPAD_RIGHT_SHOULDER, L"RB");
 
     // ---------------------------------------------------------
-    // D-pad: one clean plus, not a lobed disc
+    // Analog sticks: outer ring with a concentric inner circle
     // ---------------------------------------------------------
-    auto drawDpad = [&](float dx, float dy) {
-        const float A = 22.0f;   // half length
-        const float T = 8.2f;    // half thickness
+    auto stick = [&](float sx, float sy, WORD mask) {
+        bool pressed = (report.wButtons & mask) != 0;
+        circle(sx, sy, 24.0f, ink, pressed);
+        circle(sx, sy, 13.5f, ink, pressed);
+    };
+    stick(-60.0f, -31.0f, XUSB_GAMEPAD_LEFT_THUMB);
+    stick(32.0f, 17.0f, XUSB_GAMEPAD_RIGHT_THUMB);
+
+    // ---------------------------------------------------------
+    // D-pad: plus inside a round housing
+    // ---------------------------------------------------------
+    {
+        const float dx = -36.0f, dy = 16.0f;
+        const float A = 21.0f;   // half length
+        const float T = 6.4f;    // half thickness
+
+        circle(dx, dy, 24.0f, ink, false);
 
         PointF pts[12] = {
             P(dx - T, dy - A), P(dx + T, dy - A), P(dx + T, dy - T), P(dx + A, dy - T),
             P(dx + A, dy + T), P(dx + T, dy + T), P(dx + T, dy + A), P(dx - T, dy + A),
             P(dx - T, dy + T), P(dx - A, dy + T), P(dx - A, dy - T), P(dx - T, dy - T)
         };
-
         GraphicsPath cross;
         cross.AddPolygon(pts, 12);
-
-        SolidBrush base(Color(255, 20, 23, 29));
-        g.FillPath(&base, &cross);
-        Pen rimPen(Color(255, 62, 70, 82), penW(1.2f));
-        rimPen.SetLineJoin(LineJoinRound);
-        g.DrawPath(&rimPen, &cross);
+        pathPen(cross, ink, false);
 
         auto lit = [&](float x, float y, float w, float h, WORD mask) {
             if ((report.wButtons & mask) == 0) return;
-            fillRound(g, alpha(C::Text, 235), RectF(cx + x * s, cy + y * s, w * s, h * s), 3.0f * s);
+            fillRound(g, alpha(accent, 110), R(x, y, w, h), 2.0f * s);
         };
-        lit(dx - T + 1, dy - A + 1.5f, 2 * T - 2, A - T - 1.5f, XUSB_GAMEPAD_DPAD_UP);
-        lit(dx - T + 1, dy + T,        2 * T - 2, A - T - 1.5f, XUSB_GAMEPAD_DPAD_DOWN);
-        lit(dx - A + 1, dy - T + 1.5f, A - T - 1.5f, 2 * T - 2, XUSB_GAMEPAD_DPAD_LEFT);
-        lit(dx + T,     dy - T + 1.5f, A - T - 1.5f, 2 * T - 2, XUSB_GAMEPAD_DPAD_RIGHT);
-    };
-    drawDpad(-48.0f, 24.0f);
+        lit(dx - T, dy - A, 2 * T, A - T, XUSB_GAMEPAD_DPAD_UP);
+        lit(dx - T, dy + T, 2 * T, A - T, XUSB_GAMEPAD_DPAD_DOWN);
+        lit(dx - A, dy - T, A - T, 2 * T, XUSB_GAMEPAD_DPAD_LEFT);
+        lit(dx + T, dy - T, A - T, 2 * T, XUSB_GAMEPAD_DPAD_RIGHT);
+    }
 
     // ---------------------------------------------------------
-    // Face buttons: four separate round buttons in a diamond
+    // Face buttons: four circles in a diamond
     // ---------------------------------------------------------
     auto faceButton = [&](float bx, float by, WORD mask, const wchar_t* label, const Color& col) {
         bool pressed = (report.wButtons & mask) != 0;
-        float r = 9.5f * s;
-        float x = cx + bx * s;
-        float y = cy + by * s;
-
-        SolidBrush fill(pressed ? col : Color(255, 26, 30, 37));
-        g.FillEllipse(&fill, x - r, y - r, r * 2, r * 2);
-        Pen rimPen(pressed ? mix(col, Color(255, 255, 255, 255), 0.35f) : alpha(col, 200), penW(1.3f));
-        g.DrawEllipse(&rimPen, x - r, y - r, r * 2, r * 2);
-
-        Font f(L"Segoe UI", std::max(7.0f, 10.0f * s), FontStyleBold, UnitPixel);
-        text(g, label, f, RectF(x - r, y - r, r * 2, r * 2),
-             pressed ? Color(255, 14, 17, 22) : col, StringAlignmentCenter);
+        const float r = 9.5f;
+        circle(bx, by, r, ink, pressed);
+        Font f(L"Segoe UI", std::max(7.0f, 9.5f * s), FontStyleBold, UnitPixel);
+        text(g, label, f, R(bx - r, by - r, r * 2, r * 2),
+             pressed ? Color(255, 255, 255, 255) : alpha(col, 225), StringAlignmentCenter);
     };
 
-    const float fcx = 54.0f, fcy = -22.0f, fgap = 17.0f;
-    faceButton(fcx,      fcy - fgap, XUSB_GAMEPAD_Y, L"Y", C::XboxY);
-    faceButton(fcx,      fcy + fgap, XUSB_GAMEPAD_A, L"A", C::XboxA);
-    faceButton(fcx - fgap, fcy,      XUSB_GAMEPAD_X, L"X", C::XboxX);
-    faceButton(fcx + fgap, fcy,      XUSB_GAMEPAD_B, L"B", C::XboxB);
+    const float fcx = 63.0f, fcy = -31.0f, fgap = 13.5f;
+    faceButton(fcx,        fcy - fgap, XUSB_GAMEPAD_Y, L"Y", C::XboxY);
+    faceButton(fcx,        fcy + fgap, XUSB_GAMEPAD_A, L"A", C::XboxA);
+    faceButton(fcx - fgap, fcy,        XUSB_GAMEPAD_X, L"X", C::XboxX);
+    faceButton(fcx + fgap, fcy,        XUSB_GAMEPAD_B, L"B", C::XboxB);
 
     // ---------------------------------------------------------
     // View / Menu dots between the clusters
     // ---------------------------------------------------------
     auto dotButton = [&](float dx, WORD mask) {
-        bool pressed = (report.wButtons & mask) != 0;
-        float r = 4.5f * s;
-        float dy = 4.0f * s;
-        SolidBrush fill(pressed ? accent : Color(255, 33, 38, 45));
-        g.FillEllipse(&fill, cx + dx - r, cy + dy - r, r * 2, r * 2);
-        Pen rimPen(pressed ? accent : Color(255, 66, 73, 85), penW(1.0f));
-        g.DrawEllipse(&rimPen, cx + dx - r, cy + dy - r, r * 2, r * 2);
+        circle(dx, -28.0f, 4.5f, ink, (report.wButtons & mask) != 0);
     };
-    dotButton(-11 * s, XUSB_GAMEPAD_BACK);
-    dotButton(11 * s, XUSB_GAMEPAD_START);
+    dotButton(-24.0f, XUSB_GAMEPAD_BACK);
+    dotButton(24.0f, XUSB_GAMEPAD_START);
 }
 
 // -------------------------------------------------------------
@@ -759,13 +746,13 @@ static void drawOverview(Graphics& g, int height, const AppState& state, const A
         text(g, p == 0 ? L"WASD and action keys" : L"Arrow keys and numpad",
              hintFont, RectF(x + 20.0f, top + cardH - 30.0f, cardW - 40.0f, 16.0f), C::TextMuted);
 
-        // The art spans y -114..95 around its centre, so bias by ~9 units to keep it
-        // optically centred between the card header and the footer hint.
+        // The art spans y -122..100 around its centre, so bias by ~11 units to
+        // keep it optically centred between the card header and the footer hint.
         float artTop = top + 60.0f;
         float artBottom = top + cardH - 42.0f;
-        float scale = std::min((cardW - 40.0f) / 262.0f, (artBottom - artTop) / 218.0f);
+        float scale = std::min((cardW - 40.0f) / 260.0f, (artBottom - artTop) / 225.0f);
         scale = std::max(0.55f, std::min(scale, 1.15f));
-        drawController(g, x + cardW * 0.5f, (artTop + artBottom) * 0.5f + 10.0f * scale,
+        drawController(g, x + cardW * 0.5f, (artTop + artBottom) * 0.5f + 11.0f * scale,
                        scale, p, state.liveReports[p]);
     }
 
@@ -1046,7 +1033,7 @@ static void drawOverlay(Graphics& g, int width, int height, const AppState& stat
         text(g, p == 0 ? L"Player 1" : L"Player 2", labelFont,
              RectF(centerX - 24.0f, 46.0f, 110.0f, 18.0f), accent);
 
-        drawController(g, centerX, 170.0f, 0.88f, p, state.liveReports[p]);
+        drawController(g, centerX, 169.0f, 0.86f, p, state.liveReports[p]);
     }
 }
 
