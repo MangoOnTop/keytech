@@ -7,14 +7,20 @@ KEYTECH maps keyboard input to two virtual Xbox 360 controllers via ViGEmBus, al
 ### Option A: Installer (Easiest)
 Download and run **[KeytechSetup.exe](https://github.com/MangoOnTop/keytech/releases/latest/download/KeytechSetup.exe)** from Releases. It automatically installs the ViGEmBus driver if missing.
 - Windows SmartScreen may show a warning: click **More info** then **Run anyway**.
-- If Windows Smart App Control (SAC) is enabled, it blocks unsigned installers with no override. Use Option B instead.
+- If Windows Smart App Control (SAC) is enabled, it blocks unsigned installers with no override. Use Option C instead.
 
-### Option B: Build from Source (Works with Smart App Control)
+### Option B: Portable ZIP (No Installer)
+Download **[keytech-2.1.1-portable.zip](https://github.com/MangoOnTop/keytech/raw/main/dist/keytech-2.1.1-portable.zip)**, extract the folder anywhere you can write to, and double-click `keytech.exe`. The ZIP holds the app, the default bindings, the icon, the license and a `README.txt` with the whole procedure for someone who has never seen the app.
+- ViGEmBus is still required (the app links to the official download page).
+- Windows 10/11 x64 only — there is no macOS or Linux build, and Wine cannot reach the ViGEmBus driver.
+- Regenerate the ZIP after a build with `powershell -ExecutionPolicy Bypass -File package.ps1`.
+
+### Option C: Build from Source (Works with Smart App Control)
 1. Install MSYS2 from https://www.msys2.org, install MinGW-w64 (`pacman -S mingw-w64-x86_64-gcc`), and add `C:\msys64\mingw64\bin` to your system PATH.
 2. Click **Code > Download ZIP** on GitHub and extract the folder.
 3. Double-click `run.bat`. The first run builds the app; subsequent runs launch it directly. If ViGEmBus is missing, KEYTECH will offer to install it.
 
-*Why Option B works:* Locally built executables are not marked with a web download identifier, so Windows Smart App Control permits them to run.
+*Why Option C works:* a locally built executable carries no internet download mark, which is what Smart App Control objects to. We will not suggest turning a security setting off to run a game utility.
 
 ## Controls & Hotkeys
 
