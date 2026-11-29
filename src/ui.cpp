@@ -454,59 +454,64 @@ static void drawController(Graphics& g, float cx, float cy, float s, int player,
         {  45,  54 }, {  28,  53 }, {   0,  53 }
     };
     const int half = (int)(sizeof(kShell) / sizeof(kShell[0]));
-    PointF shellPts[48];
-    for (int i = 0; i < half; ++i) shellPts[i] = P(kShell[i][0], kShell[i][1]);
+    // The mirrored outline needs half*2-2 points: every kShell point appears
+    // once on the right side and once on the left, except the two that sit on
+    // the vertical centre line (first and last), which are shared. Sized from
+    // the data so the buffer can never drift out of step with kShell again.
+    const int nPts = half * 2 - 2;
+    std::vector<PointF> shellPts((size_t)nPts);
+    for (int i = 0; i < half; ++i) shellPts[(size_t)i] = P(kShell[i][0], kShell[i][1]);
     for (int i = 1; i < half - 1; ++i) {
         int src = half - 1 - i;
-        shellPts[half + i - 1] = P(-kShell[src][0], kShell[src][1]);
+        shellPts[(size_t)(half + i - 1)] = P(-kShell[src][0], kShell[src][1]);
     }
 
     GraphicsPath body;
-    addSmoothPath(body, shellPts, half * 2 - 2);
+    addSmoothPath(body, shellPts.data(), nPts);
     pathPen(body, ink, false);
 
     // ---------------------------------------------------------
-    // Triggers (tall pills) float above; bumpers (flat pills) sit flush
-    // on the shell's top edge.
+    // Triggers (narrow tall pills) float above the body; bumpers (thin flat
+    // pills) sit just under them, clear of the shell's top edge.
     // ---------------------------------------------------------
     auto trigger = [&](float ox, bool pressed) {
         GraphicsPath p;
-        addRoundedRect(p, R(ox - 11, -123, 22, 26), 10 * s);
+        addRoundedRect(p, R(ox - 7, -127, 14, 25), 6.5f * s);
         pathPen(p, ink, pressed);
     };
-    trigger(-51.0f, report.bLeftTrigger > 40);
-    trigger(51.0f, report.bRightTrigger > 40);
+    trigger(-46.0f, report.bLeftTrigger > 40);
+    trigger(46.0f, report.bRightTrigger > 40);
 
     auto bumper = [&](float ox, WORD mask, const wchar_t* label) {
         bool pressed = (report.wButtons & mask) != 0;
         GraphicsPath p;
-        addRoundedRect(p, R(ox - 15, -86, 30, 15), 7.5f * s);
+        addRoundedRect(p, R(ox - 13, -94, 26, 12), 6.0f * s);
         pathPen(p, ink, pressed);
-        Font f(L"Segoe UI", std::max(6.5f, 7.5f * s), FontStyleBold, UnitPixel);
-        text(g, label, f, R(ox - 15, -86, 30, 15),
+        Font f(L"Segoe UI", std::max(5.5f, 7.0f * s), FontStyleBold, UnitPixel);
+        text(g, label, f, R(ox - 13, -94, 26, 12),
              pressed ? Color(255, 14, 17, 22) : C::TextMuted, StringAlignmentCenter);
     };
-    bumper(-51.0f, XUSB_GAMEPAD_LEFT_SHOULDER, L"LB");
-    bumper(51.0f, XUSB_GAMEPAD_RIGHT_SHOULDER, L"RB");
+    bumper(-46.0f, XUSB_GAMEPAD_LEFT_SHOULDER, L"LB");
+    bumper(46.0f, XUSB_GAMEPAD_RIGHT_SHOULDER, L"RB");
 
     // ---------------------------------------------------------
     // Analog sticks: outer ring with a concentric inner circle
     // ---------------------------------------------------------
-    auto stick = [&](float sx, float sy, WORD mask) {
+    auto stick = [&](float sx, float sy, float outer, float inner, WORD mask) {
         bool pressed = (report.wButtons & mask) != 0;
-        circle(sx, sy, 24.0f, ink, pressed);
-        circle(sx, sy, 13.5f, ink, pressed);
+        circle(sx, sy, outer, ink, pressed);
+        circle(sx, sy, inner, ink, pressed);
     };
-    stick(-60.0f, -31.0f, XUSB_GAMEPAD_LEFT_THUMB);
-    stick(32.0f, 17.0f, XUSB_GAMEPAD_RIGHT_THUMB);
+    stick(-58.0f, -30.0f, 25.0f, 18.0f, XUSB_GAMEPAD_LEFT_THUMB);
+    stick(44.0f, 17.0f, 24.0f, 17.0f, XUSB_GAMEPAD_RIGHT_THUMB);
 
     // ---------------------------------------------------------
     // D-pad: plus inside a round housing
     // ---------------------------------------------------------
     {
-        const float dx = -36.0f, dy = 16.0f;
-        const float A = 21.0f;   // half length
-        const float T = 6.4f;    // half thickness
+        const float dx = -26.0f, dy = 17.0f;
+        const float A = 15.0f;   // half length
+        const float T = 4.5f;    // half thickness
 
         circle(dx, dy, 24.0f, ink, false);
 
@@ -530,31 +535,34 @@ static void drawController(Graphics& g, float cx, float cy, float s, int player,
     }
 
     // ---------------------------------------------------------
-    // Face buttons: four circles in a diamond
+    // Face buttons: a diamond of four small circles inside a round housing,
+    // matched in size and position to the D-pad cluster opposite it.
     // ---------------------------------------------------------
+    const float fcx = 70.0f, fcy = -30.0f, fgap = 11.5f;
+    const float fr = 6.5f;
+    circle(fcx, fcy, 25.0f, ink, false);
+
     auto faceButton = [&](float bx, float by, WORD mask, const wchar_t* label, const Color& col) {
         bool pressed = (report.wButtons & mask) != 0;
-        const float r = 9.5f;
-        circle(bx, by, r, ink, pressed);
-        Font f(L"Segoe UI", std::max(7.0f, 9.5f * s), FontStyleBold, UnitPixel);
-        text(g, label, f, R(bx - r, by - r, r * 2, r * 2),
-             pressed ? Color(255, 255, 255, 255) : alpha(col, 225), StringAlignmentCenter);
+        circle(bx, by, fr, ink, pressed);
+        Font f(L"Segoe UI", std::max(5.5f, 7.5f * s), FontStyleBold, UnitPixel);
+        text(g, label, f, R(bx - fr, by - fr, fr * 2, fr * 2),
+             pressed ? Color(255, 255, 255, 255) : alpha(col, 235), StringAlignmentCenter);
     };
 
-    const float fcx = 63.0f, fcy = -31.0f, fgap = 13.5f;
     faceButton(fcx,        fcy - fgap, XUSB_GAMEPAD_Y, L"Y", C::XboxY);
     faceButton(fcx,        fcy + fgap, XUSB_GAMEPAD_A, L"A", C::XboxA);
     faceButton(fcx - fgap, fcy,        XUSB_GAMEPAD_X, L"X", C::XboxX);
     faceButton(fcx + fgap, fcy,        XUSB_GAMEPAD_B, L"B", C::XboxB);
 
     // ---------------------------------------------------------
-    // View / Menu dots between the clusters
+    // View / Menu dots between the upper clusters
     // ---------------------------------------------------------
     auto dotButton = [&](float dx, WORD mask) {
-        circle(dx, -28.0f, 4.5f, ink, (report.wButtons & mask) != 0);
+        circle(dx, -30.0f, 4.0f, ink, (report.wButtons & mask) != 0);
     };
-    dotButton(-24.0f, XUSB_GAMEPAD_BACK);
-    dotButton(24.0f, XUSB_GAMEPAD_START);
+    dotButton(-16.0f, XUSB_GAMEPAD_BACK);
+    dotButton(26.0f, XUSB_GAMEPAD_START);
 }
 
 // -------------------------------------------------------------
@@ -747,13 +755,13 @@ static void drawOverview(Graphics& g, int height, const AppState& state, const A
         text(g, p == 0 ? L"WASD and action keys" : L"Arrow keys and numpad",
              hintFont, RectF(x + 20.0f, top + cardH - 30.0f, cardW - 40.0f, 16.0f), C::TextMuted);
 
-        // The art spans y -122..100 around its centre, so bias by ~11 units to
+        // The art spans y -127..101 around its centre, so bias by ~13 units to
         // keep it optically centred between the card header and the footer hint.
         float artTop = top + 60.0f;
         float artBottom = top + cardH - 42.0f;
-        float scale = std::min((cardW - 40.0f) / 260.0f, (artBottom - artTop) / 225.0f);
+        float scale = std::min((cardW - 40.0f) / 260.0f, (artBottom - artTop) / 228.0f);
         scale = std::max(0.55f, std::min(scale, 1.15f));
-        drawController(g, x + cardW * 0.5f, (artTop + artBottom) * 0.5f + 11.0f * scale,
+        drawController(g, x + cardW * 0.5f, (artTop + artBottom) * 0.5f + 13.0f * scale,
                        scale, p, state.liveReports[p]);
     }
 
