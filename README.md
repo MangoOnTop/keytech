@@ -15,7 +15,8 @@ Download **[keytech-portable.zip](https://github.com/MangoOnTop/keytech/releases
 - The asset name stays `keytech-portable.zip` on every release, which is what makes the `releases/latest/download/...` link above work for all future versions.
 - ViGEmBus is still required (the app links to the official download page).
 - Windows 10/11 x64 only — there is no macOS or Linux build, and Wine cannot reach the ViGEmBus driver.
-- Regenerate the ZIP after a build with `powershell -ExecutionPolicy Bypass -File package.ps1`.
+- Regenerate just the ZIP after a build with `powershell -ExecutionPolicy Bypass -File package.ps1`.
+- To cut a release, run `powershell -ExecutionPolicy Bypass -File release.ps1`: it bumps the version in `resource.rc`, builds, packages, pushes the version commit and publishes the release with both assets. Add `-Version 2.2.0` for a chosen version or `-DryRun` to stop before publishing.
 
 ### Option C: Build from Source (Works with Smart App Control)
 1. Install MSYS2 from https://www.msys2.org, install MinGW-w64 (`pacman -S mingw-w64-x86_64-gcc`), and add `C:\msys64\mingw64\bin` to your system PATH.

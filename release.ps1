@@ -1,0 +1,265 @@
+<#
+.SYNOPSIS
+    One command per release: bump the version, build, package, publish to GitHub.
+
+.DESCRIPTION
+    Bumps FILEVERSION/PRODUCTVERSION in resource.rc, stamps dist/README.txt,
+    runs build.bat, packages dist/keytech-portable.zip, commits and pushes the
+    version bump, then creates the GitHub release for v<version> and attaches
+    both the portable ZIP and KeytechSetup.exe.
+
+    Auth comes from GH_TOKEN / GITHUB_TOKEN, then `gh auth token`, then the
+    credential git already pushes with. Nothing is asked for on the command line.
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File release.ps1
+    # 2.1.2 -> 2.1.3
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File release.ps1 -Version 2.2.0 -Notes "- New feature"
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File release.ps1 -DryRun
+    # everything except the commit, push and publish
+#>
+[CmdletBinding()]
+param(
+    [string]$Version,
+    [string]$Notes,
+    [switch]$DryRun
+)
+
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$root = $PSScriptRoot
+if (-not $root) { $root = (Get-Location).Path }
+Set-Location $root
+
+function Fail([string]$message) {
+    Write-Host "ERROR: $message" -ForegroundColor Red
+    exit 1
+}
+
+function Step([string]$message) {
+    Write-Host ''
+    Write-Host "== $message" -ForegroundColor Cyan
+}
+
+function Write-TextFile([string]$path, [string]$text) {
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($path, $text, $utf8)
+}
+
+function Get-GitHubToken {
+    foreach ($candidate in @($env:GH_TOKEN, $env:GITHUB_TOKEN)) {
+        if ($candidate) { return $candidate.Trim() }
+    }
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        $fromGh = & gh auth token 2>$null
+        if ($LASTEXITCODE -eq 0 -and $fromGh) { return $fromGh.Trim() }
+    }
+    $question = "protocol=https`nhost=github.com`n`n"
+    $answer = $question | git credential fill 2>$null
+    foreach ($line in $answer) {
+        if ($line -like 'password=*') { return $line.Substring(9).Trim() }
+    }
+    return $null
+}
+
+function Send-Asset([string]$token, [string]$url, [string]$path, [string]$contentType) {
+    $client = New-Object System.Net.Http.HttpClient
+    try {
+        $client.DefaultRequestHeaders.Authorization =
+            New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', $token)
+        $client.DefaultRequestHeaders.UserAgent.ParseAdd('keytech-release')
+        $bytes = [System.IO.File]::ReadAllBytes($path)
+        $content = [System.Net.Http.ByteArrayContent]::new($bytes)
+        $content.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::new($contentType)
+        $response = $client.PostAsync($url, $content).GetAwaiter().GetResult()
+        $body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        if (-not $response.IsSuccessStatusCode) {
+            throw "HTTP $([int]$response.StatusCode) for $path`: $body"
+        }
+        Write-Host ("   uploaded {0} ({1:N0} bytes)" -f (Split-Path $path -Leaf), (Get-Item $path).Length)
+    }
+    finally {
+        $client.Dispose()
+    }
+}
+
+# ---------------------------------------------------------------- preflight
+Step 'Preflight'
+
+$dirty = @(git status --porcelain --untracked-files=no)
+if ($dirty.Count -gt 0) {
+    Fail "working tree is not clean, commit or stash first:`n$($dirty -join "`n")"
+}
+
+$remoteUrl = (git remote get-url origin).Trim()
+if ($remoteUrl -notmatch 'github\.com[:/](?<owner>[^/]+)/(?<repo>[^/]+?)(?:\.git)?/?$') {
+    Fail "origin is not a github.com URL: $remoteUrl"
+}
+$owner = $Matches['owner']
+$repo = $Matches['repo']
+
+$rcPath = Join-Path $root 'resource.rc'
+if (-not (Test-Path $rcPath)) { Fail 'resource.rc not found' }
+$rcText = Get-Content -Path $rcPath -Raw
+
+$match = [regex]::Match($rcText, 'FILEVERSION\s+(\d+),(\d+),(\d+)')
+if (-not $match.Success) { Fail 'FILEVERSION not found in resource.rc' }
+$current = '{0}.{1}.{2}' -f $match.Groups[1].Value, $match.Groups[2].Value, $match.Groups[3].Value
+
+if ($Version) {
+    $newVersion = $Version.TrimStart('v', 'V')
+    if ($newVersion -notmatch '^\d+\.\d+\.\d+$') { Fail "version must look like 2.1.3, got '$Version'" }
+}
+else {
+    $pieces = $current.Split('.')
+    $newVersion = '{0}.{1}.{2}' -f $pieces[0], $pieces[1], ([int]$pieces[2] + 1)
+}
+if ($newVersion -eq $current) { Fail "version $newVersion is already the current version, pass -Version" }
+
+$tag = "v$newVersion"
+$csvVersion = ($newVersion.Split('.') -join ',') + ',0'
+$dottedVersion = "$newVersion.0"
+Write-Host "   $current -> $newVersion ($owner/$repo, tag $tag)"
+if ($DryRun) { Write-Host '   DRY RUN: nothing will be committed, pushed or published' -ForegroundColor Yellow }
+
+# Release notes are collected before the bump commit exists, so they describe the change.
+$previousTag = (git describe --tags --abbrev=0 2>$null | Select-Object -First 1)
+$range = if ($previousTag) { "$previousTag..HEAD" } else { 'HEAD' }
+$changelog = @(git log --no-merges --pretty=format:'- %s' $range 2>$null)
+if ($changelog.Count -eq 0) { $changelog = @('- Maintenance build') }
+if ($changelog[0] -like 'Release v*') { $changelog = @($changelog | Select-Object -Skip 1) }
+
+# ---------------------------------------------------------------- bump
+Step "Bumping to $newVersion"
+
+$bumped = [regex]::Replace($rcText, '(FILEVERSION|PRODUCTVERSION)(\s+)[\d,]+', {
+        param($m) $m.Groups[1].Value + $m.Groups[2].Value + $csvVersion
+    })
+$bumped = [regex]::Replace($bumped, '("(?:File|Product)Version"\s*,\s*")[\d.]+(")', {
+        param($m) $m.Groups[1].Value + $dottedVersion + $m.Groups[2].Value
+    })
+Write-TextFile $rcPath $bumped
+Write-Host "   resource.rc -> $dottedVersion"
+
+$shippedReadme = Join-Path $root 'dist/README.txt'
+if (Test-Path $shippedReadme) {
+    $text = [regex]::Replace((Get-Content -Path $shippedReadme -Raw), 'KEYTECH \d+\.\d+\.\d+', "KEYTECH $newVersion")
+    Write-TextFile $shippedReadme $text
+    Write-Host '   dist/README.txt version line updated'
+}
+
+# ---------------------------------------------------------------- build
+Step 'Building'
+& cmd /c (Join-Path $root 'build.bat')
+if ($LASTEXITCODE -ne 0) { Fail "build.bat failed with exit code $LASTEXITCODE" }
+
+$exePath = Join-Path $root 'build/keytech.exe'
+if (-not (Test-Path $exePath)) { Fail 'build/keytech.exe was not produced' }
+$reported = (Get-Item $exePath).VersionInfo.FileVersion
+if ($reported -notlike "$newVersion*") {
+    Fail "build/keytech.exe reports version $reported, expected $dottedVersion - the exe is stale"
+}
+Write-Host "   build/keytech.exe reports $reported"
+
+# ---------------------------------------------------------------- package
+Step 'Packaging'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'package.ps1')
+if ($LASTEXITCODE -ne 0) { Fail 'package.ps1 failed' }
+
+$zipPath = Join-Path $root 'dist/keytech-portable.zip'
+$setupPath = Join-Path $root 'build/KeytechSetup.exe'
+foreach ($asset in @($zipPath, $setupPath)) {
+    if (-not (Test-Path $asset)) { Fail "missing release asset $asset" }
+}
+$zipHash = (Get-FileHash -Algorithm SHA256 -Path $zipPath).Hash.ToLower()
+Write-Host "   dist/keytech-portable.zip sha256 $zipHash"
+
+if ($DryRun) {
+    Write-Host ''
+    Write-Host "DRY RUN complete. resource.rc and dist/README.txt are modified locally;" -ForegroundColor Yellow
+    Write-Host 'nothing was committed, pushed or published. Discard with: git checkout -- resource.rc dist/README.txt' -ForegroundColor Yellow
+    exit 0
+}
+
+# ---------------------------------------------------------------- publish
+Step 'Publishing'
+
+$token = Get-GitHubToken
+if (-not $token) { Fail 'no GitHub token: set GH_TOKEN, run gh auth login, or make git push work' }
+$headers = @{
+    Authorization          = "Bearer $token"
+    Accept                 = 'application/vnd.github+json'
+    'X-GitHub-Api-Version' = '2022-11-28'
+    'User-Agent'           = 'keytech-release'
+}
+$apiBase = "https://api.github.com/repos/$owner/$repo"
+
+try {
+    $null = Invoke-RestMethod -Uri "$apiBase/releases/tags/$tag" -Headers $headers -Method Get
+    Fail "release $tag already exists on GitHub"
+}
+catch {
+    $status = $null
+    if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
+    if ($status -and $status -ne 404) { Fail "could not check for an existing $tag release: $($_.Exception.Message)" }
+}
+
+git add -- resource.rc dist/README.txt
+git commit -m "Release $tag" -m "Bump resource.rc to $dottedVersion for the $tag build. The portable ZIP and installer are release assets, not tracked files."
+if ($LASTEXITCODE -ne 0) { Fail 'git commit failed' }
+git push origin HEAD
+if ($LASTEXITCODE -ne 0) { Fail 'git push failed' }
+
+$defaultNotes = @"
+Bump the version to $newVersion and publish the builds.
+
+## Install
+- **KeytechSetup.exe** - installs the app and offers the ViGEmBus driver if it is missing.
+- **keytech-portable.zip** - no installer: extract, run ``keytech.exe``. Includes a plain-language README.txt covering setup, hotkeys, troubleshooting and uninstall.
+
+Both builds are unsigned. SmartScreen offers "More info > Run anyway"; Smart App Control may refuse the file outright, in which case build from source (``build.bat``).
+
+Windows 10/11 x64 only - the app talks to the ViGEmBus kernel driver, so there is no macOS or Linux build.
+
+F9 pauses input, F10 toggles the overlay.
+"@
+$body = if ($Notes) { $Notes } else { (($changelog -join "`n") + "`n`n" + $defaultNotes) }
+
+$payload = @{
+    tag_name         = $tag
+    target_commitish = 'main'
+    name             = "KEYTECH $newVersion"
+    body             = $body
+    draft            = $false
+    prerelease       = $false
+    make_latest      = 'true'
+} | ConvertTo-Json -Depth 5
+
+try {
+    $release = Invoke-RestMethod -Uri "$apiBase/releases" -Method Post -Headers $headers `
+        -ContentType 'application/json' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload))
+}
+catch {
+    Fail "creating the $tag release failed: $($_.Exception.Message)"
+}
+Write-Host "   release created: $($release.html_url)"
+
+$uploadBase = "https://uploads.github.com/repos/$owner/$repo/releases/$($release.id)/assets"
+try {
+    Send-Asset $token "$uploadBase?name=keytech-portable.zip&label=Portable+build" $zipPath 'application/zip'
+    Send-Asset $token "$uploadBase?name=KeytechSetup.exe&label=Windows+installer" $setupPath 'application/octet-stream'
+}
+catch {
+    Fail "the $tag release exists at $($release.html_url) but an asset upload failed: $($_.Exception.Message)`nRe-run the uploads with: gh release upload $tag dist/keytech-portable.zip build/KeytechSetup.exe --clobber"
+}
+
+Write-Host ''
+Write-Host "RELEASED $tag" -ForegroundColor Green
+Write-Host "   page:      $($release.html_url)"
+Write-Host "   portable:  https://github.com/$owner/$repo/releases/latest/download/keytech-portable.zip"
+Write-Host "   installer: https://github.com/$owner/$repo/releases/latest/download/KeytechSetup.exe"
