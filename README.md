@@ -10,7 +10,9 @@ Download and run **[KeytechSetup.exe](https://github.com/MangoOnTop/keytech/rele
 - If Windows Smart App Control (SAC) is enabled, it blocks unsigned installers with no override. Use Option C instead.
 
 ### Option B: Portable ZIP (No Installer)
-Download **[keytech-2.1.1-portable.zip](https://github.com/MangoOnTop/keytech/raw/main/dist/keytech-2.1.1-portable.zip)**, extract the folder anywhere you can write to, and double-click `keytech.exe`. The ZIP holds the app, the default bindings, the icon, the license and a `README.txt` with the whole procedure for someone who has never seen the app.
+Download **[keytech-portable.zip](https://github.com/MangoOnTop/keytech/releases/latest/download/keytech-portable.zip)** from the latest release, extract the folder anywhere you can write to, and double-click `keytech.exe`. The ZIP holds the app, the default bindings, the icon, the license and a `README.txt` with the whole procedure for someone who has never seen the app.
+- The ZIP is a release asset, not a file in the repository: build it with `package.ps1` and attach it to the release, so rebuilds don't pile up binaries in git history.
+- The asset name stays `keytech-portable.zip` on every release, which is what makes the `releases/latest/download/...` link above work for all future versions.
 - ViGEmBus is still required (the app links to the official download page).
 - Windows 10/11 x64 only — there is no macOS or Linux build, and Wine cannot reach the ViGEmBus driver.
 - Regenerate the ZIP after a build with `powershell -ExecutionPolicy Bypass -File package.ps1`.

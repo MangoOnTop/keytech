@@ -1,5 +1,9 @@
-# Packages the compiled build into dist/keytech-<version>-portable.zip.
-# Run from anywhere:  powershell -ExecutionPolicy Bypass -File package.ps1
+# Packages the compiled build into dist/keytech-portable.zip.
+# The ZIP is a release asset, not a committed file: dist/*.zip is gitignored
+# because a fresh ~0.7 MB blob on every rebuild would bloat the repository.
+#
+#   powershell -ExecutionPolicy Bypass -File package.ps1
+#   gh release upload v<version> dist/keytech-portable.zip --clobber
 $ErrorActionPreference = 'Stop'
 
 $root = $PSScriptRoot
@@ -16,7 +20,7 @@ $exe = Join-Path $root 'build/keytech.exe'
 if (-not (Test-Path $exe)) { throw "build/keytech.exe missing - run build.bat first" }
 
 $dist = Join-Path $root 'dist'
-$name = "keytech-$version-portable"
+$name = 'keytech-portable'
 $stage = Join-Path $dist $name
 $zip = Join-Path $dist "$name.zip"
 
@@ -35,8 +39,16 @@ foreach ($pair in @(
     Copy-Item $src (Join-Path $stage $pair[1])
 }
 
+# Stamp the shipped README with the version this build actually carries.
+$readme = Join-Path $stage 'README.txt'
+$text = Get-Content -Path $readme -Raw
+$text = [regex]::Replace($text, 'KEYTECH [0-9]+\.[0-9]+\.[0-9]+', "KEYTECH $version")
+Set-Content -Path $readme -Value $text -NoNewline -Encoding ASCII
+
 Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal
 Remove-Item $stage -Recurse -Force
 
 $size = [math]::Round((Get-Item $zip).Length / 1MB, 2)
-Write-Output "PACKAGED dist/$name.zip ($size MB)"
+Write-Output "PACKAGED dist/$name.zip ($size MB, version $version)"
+Write-Output "Attach it to the GitHub release (not to git):"
+Write-Output "  gh release upload v$version dist/$name.zip --clobber"
