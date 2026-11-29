@@ -29,7 +29,11 @@ param(
     [switch]$DryRun
 )
 
-$ErrorActionPreference = 'Stop'
+# Native tools (git, gh, build.bat) write warnings to stderr, and PowerShell 5.1
+# turns any stderr line into a terminating error while this is 'Stop'. Failures
+# are checked through $LASTEXITCODE instead, and API calls pass -ErrorAction Stop.
+$ErrorActionPreference = 'Continue'
+$PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $root = $PSScriptRoot
@@ -65,6 +69,10 @@ function Get-GitHubToken {
         if ($line -like 'password=*') { return $line.Substring(9).Trim() }
     }
     return $null
+}
+
+function Assert-Exit([string]$what) {
+    if ($LASTEXITCODE -ne 0) { Fail "$what failed with exit code $LASTEXITCODE" }
 }
 
 function Send-Asset([string]$token, [string]$url, [string]$path, [string]$contentType) {
@@ -128,7 +136,7 @@ Write-Host "   $current -> $newVersion ($owner/$repo, tag $tag)"
 if ($DryRun) { Write-Host '   DRY RUN: nothing will be committed, pushed or published' -ForegroundColor Yellow }
 
 # Release notes are collected before the bump commit exists, so they describe the change.
-$previousTag = (git describe --tags --abbrev=0 2>$null | Select-Object -First 1)
+$previousTag = (git describe --tags --abbrev=0 2>$null | Select-Object -First 1)  # silent when no tag exists yet
 $range = if ($previousTag) { "$previousTag..HEAD" } else { 'HEAD' }
 $changelog = @(git log --no-merges --pretty=format:'- %s' $range 2>$null)
 if ($changelog.Count -eq 0) { $changelog = @('- Maintenance build') }
@@ -156,7 +164,7 @@ if (Test-Path $shippedReadme) {
 # ---------------------------------------------------------------- build
 Step 'Building'
 & cmd /c (Join-Path $root 'build.bat')
-if ($LASTEXITCODE -ne 0) { Fail "build.bat failed with exit code $LASTEXITCODE" }
+Assert-Exit 'build.bat'
 
 $exePath = Join-Path $root 'build/keytech.exe'
 if (-not (Test-Path $exePath)) { Fail 'build/keytech.exe was not produced' }
@@ -169,7 +177,7 @@ Write-Host "   build/keytech.exe reports $reported"
 # ---------------------------------------------------------------- package
 Step 'Packaging'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'package.ps1')
-if ($LASTEXITCODE -ne 0) { Fail 'package.ps1 failed' }
+Assert-Exit 'package.ps1'
 
 $zipPath = Join-Path $root 'dist/keytech-portable.zip'
 $setupPath = Join-Path $root 'build/KeytechSetup.exe'
@@ -200,7 +208,7 @@ $headers = @{
 $apiBase = "https://api.github.com/repos/$owner/$repo"
 
 try {
-    $null = Invoke-RestMethod -Uri "$apiBase/releases/tags/$tag" -Headers $headers -Method Get
+    $null = Invoke-RestMethod -Uri "$apiBase/releases/tags/$tag" -Headers $headers -Method Get -ErrorAction Stop
     Fail "release $tag already exists on GitHub"
 }
 catch {
@@ -210,10 +218,11 @@ catch {
 }
 
 git add -- resource.rc dist/README.txt
+Assert-Exit 'git add'
 git commit -m "Release $tag" -m "Bump resource.rc to $dottedVersion for the $tag build. The portable ZIP and installer are release assets, not tracked files."
-if ($LASTEXITCODE -ne 0) { Fail 'git commit failed' }
+Assert-Exit 'git commit'
 git push origin HEAD
-if ($LASTEXITCODE -ne 0) { Fail 'git push failed' }
+Assert-Exit 'git push'
 
 $defaultNotes = @"
 Bump the version to $newVersion and publish the builds.
@@ -241,7 +250,7 @@ $payload = @{
 } | ConvertTo-Json -Depth 5
 
 try {
-    $release = Invoke-RestMethod -Uri "$apiBase/releases" -Method Post -Headers $headers `
+    $release = Invoke-RestMethod -Uri "$apiBase/releases" -Method Post -Headers $headers -ErrorAction Stop `
         -ContentType 'application/json' -Body ([System.Text.Encoding]::UTF8.GetBytes($payload))
 }
 catch {
