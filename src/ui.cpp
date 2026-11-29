@@ -476,23 +476,23 @@ static void drawController(Graphics& g, float cx, float cy, float s, int player,
     // ---------------------------------------------------------
     auto trigger = [&](float ox, bool pressed) {
         GraphicsPath p;
-        addRoundedRect(p, R(ox - 7, -127, 14, 25), 6.5f * s);
+        addRoundedRect(p, R(ox - 9.25f, -122.0f, 18.5f, 25.2f), 5.5f * s);
         pathPen(p, ink, pressed);
     };
-    trigger(-46.0f, report.bLeftTrigger > 40);
-    trigger(46.0f, report.bRightTrigger > 40);
+    trigger(-49.0f, report.bLeftTrigger > 40);
+    trigger(49.0f, report.bRightTrigger > 40);
 
     auto bumper = [&](float ox, WORD mask, const wchar_t* label) {
         bool pressed = (report.wButtons & mask) != 0;
         GraphicsPath p;
-        addRoundedRect(p, R(ox - 13, -94, 26, 12), 6.0f * s);
+        addRoundedRect(p, R(ox - 12.0f, -88.5f, 24.0f, 10.0f), 4.8f * s);
         pathPen(p, ink, pressed);
-        Font f(L"Segoe UI", std::max(5.5f, 7.0f * s), FontStyleBold, UnitPixel);
-        text(g, label, f, R(ox - 13, -94, 26, 12),
+        Font f(L"Segoe UI", std::max(5.0f, 6.5f * s), FontStyleBold, UnitPixel);
+        text(g, label, f, R(ox - 12.0f, -88.5f, 24.0f, 10.0f),
              pressed ? Color(255, 14, 17, 22) : C::TextMuted, StringAlignmentCenter);
     };
-    bumper(-46.0f, XUSB_GAMEPAD_LEFT_SHOULDER, L"LB");
-    bumper(46.0f, XUSB_GAMEPAD_RIGHT_SHOULDER, L"RB");
+    bumper(-53.0f, XUSB_GAMEPAD_LEFT_SHOULDER, L"LB");
+    bumper(53.0f, XUSB_GAMEPAD_RIGHT_SHOULDER, L"RB");
 
     // ---------------------------------------------------------
     // Analog sticks: outer ring with a concentric inner circle
@@ -502,18 +502,18 @@ static void drawController(Graphics& g, float cx, float cy, float s, int player,
         circle(sx, sy, outer, ink, pressed);
         circle(sx, sy, inner, ink, pressed);
     };
-    stick(-58.0f, -30.0f, 25.0f, 18.0f, XUSB_GAMEPAD_LEFT_THUMB);
-    stick(44.0f, 17.0f, 24.0f, 17.0f, XUSB_GAMEPAD_RIGHT_THUMB);
+    stick(-64.0f, -29.0f, 22.75f, 17.5f, XUSB_GAMEPAD_LEFT_THUMB);
+    stick(34.0f, 17.0f, 22.75f, 17.5f, XUSB_GAMEPAD_RIGHT_THUMB);
 
     // ---------------------------------------------------------
     // D-pad: plus inside a round housing
     // ---------------------------------------------------------
     {
-        const float dx = -26.0f, dy = 17.0f;
+        const float dx = -33.0f, dy = 16.0f;
         const float A = 15.0f;   // half length
         const float T = 4.5f;    // half thickness
 
-        circle(dx, dy, 24.0f, ink, false);
+        circle(dx, dy, 23.0f, ink, false);
 
         PointF pts[12] = {
             P(dx - T, dy - A), P(dx + T, dy - A), P(dx + T, dy - T), P(dx + A, dy - T),
@@ -538,14 +538,14 @@ static void drawController(Graphics& g, float cx, float cy, float s, int player,
     // Face buttons: a diamond of four small circles inside a round housing,
     // matched in size and position to the D-pad cluster opposite it.
     // ---------------------------------------------------------
-    const float fcx = 70.0f, fcy = -30.0f, fgap = 11.5f;
-    const float fr = 6.5f;
-    circle(fcx, fcy, 25.0f, ink, false);
+    const float fcx = 64.0f, fcy = -29.0f, fgap = 10.8f;
+    const float fr = 6.0f;
+    circle(fcx, fcy, 22.75f, ink, false);
 
     auto faceButton = [&](float bx, float by, WORD mask, const wchar_t* label, const Color& col) {
         bool pressed = (report.wButtons & mask) != 0;
         circle(bx, by, fr, ink, pressed);
-        Font f(L"Segoe UI", std::max(5.5f, 7.5f * s), FontStyleBold, UnitPixel);
+        Font f(L"Segoe UI", std::max(5.0f, 6.5f * s), FontStyleBold, UnitPixel);
         text(g, label, f, R(bx - fr, by - fr, fr * 2, fr * 2),
              pressed ? Color(255, 255, 255, 255) : alpha(col, 235), StringAlignmentCenter);
     };
@@ -559,10 +559,10 @@ static void drawController(Graphics& g, float cx, float cy, float s, int player,
     // View / Menu dots between the upper clusters
     // ---------------------------------------------------------
     auto dotButton = [&](float dx, WORD mask) {
-        circle(dx, -30.0f, 4.0f, ink, (report.wButtons & mask) != 0);
+        circle(dx, -28.0f, 5.5f, ink, (report.wButtons & mask) != 0);
     };
-    dotButton(-16.0f, XUSB_GAMEPAD_BACK);
-    dotButton(26.0f, XUSB_GAMEPAD_START);
+    dotButton(-21.2f, XUSB_GAMEPAD_BACK);
+    dotButton(22.8f, XUSB_GAMEPAD_START);
 }
 
 // -------------------------------------------------------------
@@ -755,13 +755,13 @@ static void drawOverview(Graphics& g, int height, const AppState& state, const A
         text(g, p == 0 ? L"WASD and action keys" : L"Arrow keys and numpad",
              hintFont, RectF(x + 20.0f, top + cardH - 30.0f, cardW - 40.0f, 16.0f), C::TextMuted);
 
-        // The art spans y -127..101 around its centre, so bias by ~13 units to
+        // The art spans y -122..99 around its centre, so bias by ~11.4 units to
         // keep it optically centred between the card header and the footer hint.
         float artTop = top + 60.0f;
         float artBottom = top + cardH - 42.0f;
-        float scale = std::min((cardW - 40.0f) / 260.0f, (artBottom - artTop) / 228.0f);
+        float scale = std::min((cardW - 40.0f) / 260.0f, (artBottom - artTop) / 221.5f);
         scale = std::max(0.55f, std::min(scale, 1.15f));
-        drawController(g, x + cardW * 0.5f, (artTop + artBottom) * 0.5f + 13.0f * scale,
+        drawController(g, x + cardW * 0.5f, (artTop + artBottom) * 0.5f + 11.4f * scale,
                        scale, p, state.liveReports[p]);
     }
 
@@ -1042,7 +1042,7 @@ static void drawOverlay(Graphics& g, int width, int height, const AppState& stat
         text(g, p == 0 ? L"Player 1" : L"Player 2", labelFont,
              RectF(centerX - 24.0f, 46.0f, 110.0f, 18.0f), accent);
 
-        drawController(g, centerX, 169.0f, 0.86f, p, state.liveReports[p]);
+        drawController(g, centerX, 172.0f, 0.86f, p, state.liveReports[p]);
     }
 }
 
