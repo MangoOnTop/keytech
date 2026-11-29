@@ -276,15 +276,15 @@ catch {
     Fail "a draft release for $tag exists at $($release.html_url) but an asset upload failed: $($_.Exception.Message)`nThe draft is unpublished. Delete it on GitHub and run this script again, or attach the two files by hand."
 }
 
-$null = Invoke-RestMethod -Uri "$apiBase/releases/$($release.id)" -Method Patch -Headers $headers -ErrorAction Stop `
+$published = Invoke-RestMethod -Uri "$apiBase/releases/$($release.id)" -Method Patch -Headers $headers -ErrorAction Stop `
     -ContentType 'application/json' -Body ([System.Text.Encoding]::UTF8.GetBytes((@{
                 draft       = $false
                 make_latest = 'true'
             } | ConvertTo-Json)))
-Write-Host '   release published'
+Write-Host "   release published: $($published.html_url)"
 
 Write-Host ''
 Write-Host "RELEASED $tag" -ForegroundColor Green
-Write-Host "   page:      $($release.html_url)"
+Write-Host "   page:      $($published.html_url)"
 Write-Host "   portable:  https://github.com/$owner/$repo/releases/latest/download/keytech-portable.zip"
 Write-Host "   installer: https://github.com/$owner/$repo/releases/latest/download/KeytechSetup.exe"
