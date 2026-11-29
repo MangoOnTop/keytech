@@ -63,10 +63,19 @@ function Get-GitHubToken {
         $fromGh = & gh auth token 2>$null
         if ($LASTEXITCODE -eq 0 -and $fromGh) { return $fromGh.Trim() }
     }
-    $question = "protocol=https`nhost=github.com`n`n"
-    $answer = $question | git credential fill 2>$null
-    foreach ($line in $answer) {
-        if ($line -like 'password=*') { return $line.Substring(9).Trim() }
+    # PowerShell's own stdin piping reaches git as something it cannot parse
+    # ("credential missing protocol field"), so hand it a file instead.
+    $question = [System.IO.Path]::GetTempFileName()
+    try {
+        $ascii = New-Object System.Text.ASCIIEncoding
+        [System.IO.File]::WriteAllText($question, "protocol=https`r`nhost=github.com`r`n`r`n", $ascii)
+        $answer = & cmd /c "git credential fill < `"$question`""
+        foreach ($line in @($answer)) {
+            if ("$line" -like 'password=*') { return "$line".Substring(9).Trim() }
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $question -Force -ErrorAction SilentlyContinue
     }
     return $null
 }
