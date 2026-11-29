@@ -269,8 +269,8 @@ Write-Host "   draft release created: $($release.html_url)"
 
 $uploadBase = "https://uploads.github.com/repos/$owner/$repo/releases/$($release.id)/assets"
 try {
-    Send-Asset $token "$uploadBase?name=keytech-portable.zip&label=Portable+build" $zipPath 'application/zip'
-    Send-Asset $token "$uploadBase?name=KeytechSetup.exe&label=Windows+installer" $setupPath 'application/octet-stream'
+    Send-Asset $token "${uploadBase}?name=keytech-portable.zip&label=Portable+build" $zipPath 'application/zip'
+    Send-Asset $token "${uploadBase}?name=KeytechSetup.exe&label=Windows+installer" $setupPath 'application/octet-stream'
 }
 catch {
     Fail "a draft release for $tag exists at $($release.html_url) but an asset upload failed: $($_.Exception.Message)`nThe draft is unpublished. Delete it on GitHub and run this script again, or attach the two files by hand."
