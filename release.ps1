@@ -35,6 +35,7 @@ param(
 $ErrorActionPreference = 'Continue'
 $PSDefaultParameterValues['*:ErrorAction'] = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Add-Type -AssemblyName System.Net.Http   # not loaded by default in Windows PowerShell
 
 $root = $PSScriptRoot
 if (-not $root) { $root = (Get-Location).Path }
@@ -253,9 +254,8 @@ $payload = @{
     target_commitish = 'main'
     name             = "KEYTECH $newVersion"
     body             = $body
-    draft            = $false
+    draft            = $true   # published only after both assets are attached
     prerelease       = $false
-    make_latest      = 'true'
 } | ConvertTo-Json -Depth 5
 
 try {
@@ -265,7 +265,7 @@ try {
 catch {
     Fail "creating the $tag release failed: $($_.Exception.Message)"
 }
-Write-Host "   release created: $($release.html_url)"
+Write-Host "   draft release created: $($release.html_url)"
 
 $uploadBase = "https://uploads.github.com/repos/$owner/$repo/releases/$($release.id)/assets"
 try {
@@ -273,8 +273,15 @@ try {
     Send-Asset $token "$uploadBase?name=KeytechSetup.exe&label=Windows+installer" $setupPath 'application/octet-stream'
 }
 catch {
-    Fail "the $tag release exists at $($release.html_url) but an asset upload failed: $($_.Exception.Message)`nRe-run the uploads with: gh release upload $tag dist/keytech-portable.zip build/KeytechSetup.exe --clobber"
+    Fail "a draft release for $tag exists at $($release.html_url) but an asset upload failed: $($_.Exception.Message)`nThe draft is unpublished. Delete it on GitHub and run this script again, or attach the two files by hand."
 }
+
+$null = Invoke-RestMethod -Uri "$apiBase/releases/$($release.id)" -Method Patch -Headers $headers -ErrorAction Stop `
+    -ContentType 'application/json' -Body ([System.Text.Encoding]::UTF8.GetBytes((@{
+                draft       = $false
+                make_latest = 'true'
+            } | ConvertTo-Json)))
+Write-Host '   release published'
 
 Write-Host ''
 Write-Host "RELEASED $tag" -ForegroundColor Green
