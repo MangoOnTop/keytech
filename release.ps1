@@ -43,6 +43,7 @@ Set-Location $root
 
 function Fail([string]$message) {
     Write-Host "ERROR: $message" -ForegroundColor Red
+    Remove-FailedRelease
     exit 1
 }
 
@@ -104,6 +105,85 @@ function Send-Asset([string]$token, [string]$url, [string]$path, [string]$conten
     finally {
         $client.Dispose()
     }
+}
+
+# ---------------------------------------------------------------- cleanup
+# Armed the moment a draft release exists and disarmed only once that release is
+# published. Any failure in between removes the draft and the tag it created, so
+# a broken run cannot leave a half-published release (or its tag) on GitHub.
+$script:draftReleaseId = $null
+$script:published = $false
+$script:cleanupTag = $null
+$script:cleanupApiBase = $null
+$script:cleanupHeaders = $null
+$script:cleanupPage = $null
+$script:cleaningUp = $false
+
+function Remove-FailedRelease {
+    if (-not $script:draftReleaseId -or $script:published) { return }
+    # Guard against the trap re-entering here if a delete call itself throws.
+    if ($script:cleaningUp) { return }
+    $script:cleaningUp = $true
+    try {
+
+    $id = $script:draftReleaseId
+    $cleanupTag = $script:cleanupTag
+    $apiBase = $script:cleanupApiBase
+    $headers = $script:cleanupHeaders
+    $problems = @()
+
+    Write-Host ''
+    Write-Host "Cleaning up the failed $cleanupTag release" -ForegroundColor Yellow
+
+    try {
+        $null = Invoke-RestMethod -Uri "$apiBase/releases/$id" -Method Delete -Headers $headers
+        Write-Host "   deleted draft release $id"
+    }
+    catch {
+        $status = $null
+        if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
+        if ($status -eq 404) { Write-Host "   draft release $id was already gone" }
+        else { $problems += "draft release $id`: $($_.Exception.Message)" }
+    }
+
+    if ($cleanupTag) {
+        try {
+            $null = Invoke-RestMethod -Uri "$apiBase/git/refs/tags/$cleanupTag" -Method Delete -Headers $headers
+            Write-Host "   deleted tag $cleanupTag"
+        }
+        catch {
+            $status = $null
+            if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
+            # A draft release has no tag yet, so 404 and GitHub's 422
+            # 'Reference does not exist' both mean there is nothing to delete.
+            if ($status -eq 404 -or $status -eq 422) { Write-Host "   tag $cleanupTag was not on the remote" }
+            else { $problems += "tag $cleanupTag`: $($_.Exception.Message)" }
+        }
+    }
+
+    if ($problems.Count -gt 0) {
+        Write-Host "   cleanup incomplete: $($problems -join '; ')" -ForegroundColor Red
+        if ($script:cleanupPage) {
+            Write-Host "   remove it by hand: $($script:cleanupPage)  and  $($script:cleanupPage)/releases/tag/$cleanupTag" -ForegroundColor Yellow
+        }
+    }
+    else {
+        Write-Host '   nothing was left behind on GitHub; run the script again' -ForegroundColor Yellow
+        $script:draftReleaseId = $null
+    }
+    }
+    finally {
+        # Never leave the guard armed once cleanup has had its turn.
+        $script:cleaningUp = $false
+    }
+}
+
+# Powershell 5.1 makes uncaught terminating errors abort the script; trap gives
+# them the same cleanup as an explicit Fail so nothing is skipped.
+trap {
+    Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
+    Remove-FailedRelease
+    exit 1
 }
 
 # ---------------------------------------------------------------- preflight
@@ -265,6 +345,11 @@ try {
 catch {
     Fail "creating the $tag release failed: $($_.Exception.Message)"
 }
+$script:draftReleaseId = $release.id
+$script:cleanupTag = $tag
+$script:cleanupApiBase = $apiBase
+$script:cleanupHeaders = $headers
+$script:cleanupPage = "https://github.com/$owner/$repo"
 Write-Host "   draft release created: $($release.html_url)"
 
 $uploadBase = "https://uploads.github.com/repos/$owner/$repo/releases/$($release.id)/assets"
@@ -273,14 +358,20 @@ try {
     Send-Asset $token "${uploadBase}?name=KeytechSetup.exe&label=Windows+installer" $setupPath 'application/octet-stream'
 }
 catch {
-    Fail "a draft release for $tag exists at $($release.html_url) but an asset upload failed: $($_.Exception.Message)`nThe draft is unpublished. Delete it on GitHub and run this script again, or attach the two files by hand."
+    Fail "an asset upload failed for $tag`: $($_.Exception.Message)`nThe draft release and its tag will be removed, so you can fix the problem and run the script again."
 }
 
-$published = Invoke-RestMethod -Uri "$apiBase/releases/$($release.id)" -Method Patch -Headers $headers -ErrorAction Stop `
-    -ContentType 'application/json' -Body ([System.Text.Encoding]::UTF8.GetBytes((@{
-                draft       = $false
-                make_latest = 'true'
-            } | ConvertTo-Json)))
+try {
+    $published = Invoke-RestMethod -Uri "$apiBase/releases/$($release.id)" -Method Patch -Headers $headers -ErrorAction Stop `
+        -ContentType 'application/json' -Body ([System.Text.Encoding]::UTF8.GetBytes((@{
+                    draft       = $false
+                    make_latest = 'true'
+                } | ConvertTo-Json)))
+}
+catch {
+    Fail "publishing the $tag release failed: $($_.Exception.Message)"
+}
+$script:published = $true   # from here on a failure must not delete the live release
 Write-Host "   release published: $($published.html_url)"
 
 Write-Host ''
