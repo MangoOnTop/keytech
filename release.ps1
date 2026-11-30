@@ -26,7 +26,8 @@
 param(
     [string]$Version,
     [string]$Notes,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [int]$VerifyTimeout = 120
 )
 
 # Native tools (git, gh, build.bat) write warnings to stderr, and PowerShell 5.1
@@ -105,6 +106,67 @@ function Send-Asset([string]$token, [string]$url, [string]$path, [string]$conten
     finally {
         $client.Dispose()
     }
+}
+
+# ---------------------------------------------------------------- download check
+# The latest/download URL is served through a redirect that can keep pointing at
+# the previous release's asset for a while after publishing. Download the asset,
+# compare its SHA-256 with the file just uploaded, and only report success once
+# they match.
+function Save-Download([string]$url, [string]$path) {
+    $client = New-Object System.Net.Http.HttpClient
+    try {
+        $client.DefaultRequestHeaders.UserAgent.ParseAdd('keytech-release')
+        $client.Timeout = [TimeSpan]::FromSeconds(60)
+        $response = $client.GetAsync($url).GetAwaiter().GetResult()
+        $finalUrl = $response.RequestMessage.RequestUri.AbsoluteUri
+        if (-not $response.IsSuccessStatusCode) {
+            throw "HTTP $([int]$response.StatusCode) from $finalUrl"
+        }
+        $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+        $file = [System.IO.File]::Create($path)
+        try { $stream.CopyTo($file) } finally { $file.Dispose(); $stream.Dispose() }
+        return $finalUrl
+    }
+    finally {
+        $client.Dispose()
+    }
+}
+
+function Wait-LatestAsset([string]$url, [string]$expectedPath) {
+    $name = Split-Path $expectedPath -Leaf
+    $expected = (Get-FileHash -Algorithm SHA256 -Path $expectedPath).Hash.ToLower()
+    $deadline = (Get-Date).AddSeconds($VerifyTimeout)
+    $temp = [System.IO.Path]::GetTempFileName()
+    $attempt = 0
+    $last = 'never downloaded'
+    try {
+        while ($true) {
+            $attempt++
+            try {
+                $finalUrl = Save-Download $url $temp
+                $actual = (Get-FileHash -Algorithm SHA256 -Path $temp).Hash.ToLower()
+                if ($actual -eq $expected) {
+                    Write-Host ("   {0} matches after {1} attempt(s): sha256 {2}" -f $name, $attempt, $actual)
+                    return $true
+                }
+                $shortUrl = if ($finalUrl.Length -gt 110) { $finalUrl.Substring(0, 110) + '...' } else { $finalUrl }
+                $last = "sha256 $actual from $shortUrl"
+                Write-Host ("   {0} is still stale (attempt {1}): {2}" -f $name, $attempt, $last) -ForegroundColor Yellow
+            }
+            catch {
+                $last = $_.Exception.Message
+                Write-Host ("   {0} download failed (attempt {1}): {2}" -f $name, $attempt, $last) -ForegroundColor Yellow
+            }
+            if ((Get-Date) -ge $deadline) { break }
+            Start-Sleep -Seconds 5
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host ("   {0} did NOT match within {1}s. expected sha256 {2}, got {3}" -f $name, $VerifyTimeout, $expected, $last) -ForegroundColor Red
+    return $false
 }
 
 # ---------------------------------------------------------------- cleanup
@@ -376,8 +438,28 @@ catch {
 $script:published = $true   # from here on a failure must not delete the live release
 Write-Host "   release published: $($publishedRelease.html_url)"
 
+# ---------------------------------------------------------------- verify
+# Published does not mean the download links serve the new bytes yet. Poll both
+# until their SHA-256 matches what was uploaded, and fail the run otherwise so a
+# stale link cannot pass silently.
+Step 'Verifying the latest download links'
+
+$downloadBase = "https://github.com/$owner/$repo/releases/latest/download"
+$portableOk = Wait-LatestAsset "$downloadBase/keytech-portable.zip" $zipPath
+$installerOk = Wait-LatestAsset "$downloadBase/KeytechSetup.exe" $setupPath
+
+if (-not $portableOk -or -not $installerOk) {
+    Write-Host ''
+    Write-Host "WARNING: $tag is published, but its latest download links are serving stale bytes." -ForegroundColor Red
+    if (-not $portableOk) { Write-Host "   portable:  $downloadBase/keytech-portable.zip" -ForegroundColor Red }
+    if (-not $installerOk) { Write-Host "   installer: $downloadBase/KeytechSetup.exe" -ForegroundColor Red }
+    Write-Host '   The release itself is fine; GitHub''s CDN is lagging. Check the link again in a few minutes or use the tagged URL:' -ForegroundColor Yellow
+    Write-Host "   https://github.com/$owner/$repo/releases/tag/$tag" -ForegroundColor Yellow
+    exit 1
+}
+
 Write-Host ''
 Write-Host "RELEASED $tag" -ForegroundColor Green
 Write-Host "   page:      $($publishedRelease.html_url)"
-Write-Host "   portable:  https://github.com/$owner/$repo/releases/latest/download/keytech-portable.zip"
-Write-Host "   installer: https://github.com/$owner/$repo/releases/latest/download/KeytechSetup.exe"
+Write-Host "   portable:  $downloadBase/keytech-portable.zip"
+Write-Host "   installer: $downloadBase/KeytechSetup.exe"
