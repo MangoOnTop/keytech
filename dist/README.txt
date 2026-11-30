@@ -1,5 +1,5 @@
 =========================================================
- KEYTECH 2.1.6 - portable build
+ KEYTECH 2.1.7 - portable build
  One keyboard, two Xbox 360 controllers
 =========================================================
 
