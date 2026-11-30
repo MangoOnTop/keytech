@@ -9,11 +9,7 @@ Turns one keyboard into two Xbox 360 controllers, so two people can play local v
 
 Both are unsigned, so SmartScreen asks for **More info → Run anyway**. If Smart App Control blocks them, build from source instead: install MSYS2 with `mingw-w64-x86_64-gcc`, download the ZIP, double-click `run.bat`.
 
-Windows 10/11 x64 only.
-
-## Use
-
-F9 pauses input, F10 shows the overlay. Default bindings: WASD/arrows to move, J K U I and numpad 1 2 4 5 for A B X Y. Rebind anything in the Key Mapper tab.
+Windows 10/11 x64 only(for now).
 
 Releases: `release.ps1` bumps the version, builds, and publishes both files.
 
