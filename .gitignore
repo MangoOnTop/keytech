@@ -1,5 +1,31 @@
+# ---------------------------------------------------------------- build output
+# Nothing generated or downloaded belongs in the repository.
 *.exe
+*.msi
 *.o
+*.obj
+*.res.o
+*.pdb
+*.ilk
+*.zip
+*.7z
 build/
 .vscode/
-dist/*.zip
+.idea/
+
+# ---------------------------------------------------------------- local state
+# config.json IS tracked on purpose: it is the default key bindings that the
+# installer embeds and build.bat copies next to the exe. Only per-user copies
+# inside build/ are ignored (covered by build/ above).
+
+# ---------------------------------------------------------------- secrets
+# Keep credentials and signing material off GitHub.
+.env
+.env.*
+*.pfx
+*.p12
+*.cer
+*.crt
+*.key
+*.pem
+*.log
