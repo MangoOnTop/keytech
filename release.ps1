@@ -362,7 +362,9 @@ catch {
 }
 
 try {
-    $published = Invoke-RestMethod -Uri "$apiBase/releases/$($release.id)" -Method Patch -Headers $headers -ErrorAction Stop `
+    # Not $published: that is the same variable as $script:published, and setting
+    # the flag below would overwrite the response object with $true.
+    $publishedRelease = Invoke-RestMethod -Uri "$apiBase/releases/$($release.id)" -Method Patch -Headers $headers -ErrorAction Stop `
         -ContentType 'application/json' -Body ([System.Text.Encoding]::UTF8.GetBytes((@{
                     draft       = $false
                     make_latest = 'true'
@@ -372,10 +374,10 @@ catch {
     Fail "publishing the $tag release failed: $($_.Exception.Message)"
 }
 $script:published = $true   # from here on a failure must not delete the live release
-Write-Host "   release published: $($published.html_url)"
+Write-Host "   release published: $($publishedRelease.html_url)"
 
 Write-Host ''
 Write-Host "RELEASED $tag" -ForegroundColor Green
-Write-Host "   page:      $($published.html_url)"
+Write-Host "   page:      $($publishedRelease.html_url)"
 Write-Host "   portable:  https://github.com/$owner/$repo/releases/latest/download/keytech-portable.zip"
 Write-Host "   installer: https://github.com/$owner/$repo/releases/latest/download/KeytechSetup.exe"
