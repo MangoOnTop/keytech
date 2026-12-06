@@ -139,11 +139,18 @@ jobs:
           cp build/signed-setup/KeytechSetup.exe build/KeytechSetup.exe
           echo "Installer replaced with the signed build."
 
+      # ── Portable ZIP (built here, never uploaded from a developer machine) ──
+      - name: Package portable ZIP
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File package.ps1
+
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             build/KeytechSetup.exe
+            dist/keytech-portable.zip
+          generate_release_notes: true
           body: |
             # KEYTECH ${{ github.ref_name }} — Dual Virtual Gamepad Hub & In-Game Overlay
 
@@ -154,6 +161,12 @@ jobs:
             ### 🚀 One-Click Download & Installation
             - **[Download KeytechSetup.exe (One-Click Installer)](https://github.com/${{ github.repository }}/releases/latest/download/KeytechSetup.exe)**
               *(Downloads and installs automatically with desktop icon and start menu shortcuts. No terminal needed!)*
+
+            ---
+
+            ### 📦 Portable build
+            - **[Download keytech-portable.zip](https://github.com/${{ github.repository }}/releases/latest/download/keytech-portable.zip)**
+              *(No installer: extract the folder and run `keytech.exe`. Includes config.json, icon.ico, LICENSE and README.txt.)*
 
             ---
 

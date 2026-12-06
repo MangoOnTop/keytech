@@ -11,6 +11,6 @@ Both are unsigned, so SmartScreen asks for **More info → Run anyway**. If Smar
 
 Windows 10/11 x64 only(for now).
 
-Releases: `release.ps1` bumps the version, builds, and publishes both files.
+Releases: run `release.ps1`. It bumps the version and pushes a tag; the GitHub Actions workflow builds, signs and publishes both files.
 
 MIT licensed.
