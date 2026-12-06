@@ -22,14 +22,15 @@ jobs:
           msystem: MINGW64
           install: mingw-w64-x86_64-gcc
 
-      - name: Build Application & Standalone Installer
+      # ── Engine ────────────────────────────────────────────────────────
+      - name: Build engine (keytech.exe)
         shell: msys2 {0}
         run: |
           mkdir -p build
-          
+
           # 1. Compile Main Resource
           windres resource.rc -O coff -o resource.o
-          
+
           # 2. Compile Engine
           g++ -std=c++17 -O2 \
             -I third_party/ViGEmClient/include \
@@ -41,11 +42,64 @@ jobs:
             -lgdiplus -lgdi32 -luser32 -ldwmapi -lcomctl32 -lwinmm -lsetupapi -lole32 -luuid -lurlmon -lshell32 \
             -static-libgcc -static-libstdc++ -static -mwindows
 
-          # 3. Compile Installer Resources
+          cp config.json build/config.json
+          cp icon.ico build/icon.ico
+
+          echo "Engine build complete."
+
+      # ── Code signing (SignPath Foundation) ────────────────────────────
+      # Runs only once the repo has the SIGNPATH_API_TOKEN secret, so the
+      # workflow stays green before the application is approved.
+      #
+      # The engine must be signed BEFORE the installer is compiled: the
+      # installer embeds ../build/keytech.exe as resource 101 RCDATA.
+      # Then the installer itself is signed as the outer binary.
+      #
+      # 1. Sign up at https://signpath.org/apply
+      # 2. Add repository secrets: SIGNPATH_API_TOKEN, SIGNPATH_ORG_ID
+      # 3. Artifact configuration "windows-exe" (SignPath dashboard):
+      #      <artifact-configuration xmlns="signpath.io/artifact-configuration/v1">
+      #        <zip-file>
+      #          <pe-file path="*.exe"><authenticode-sign/></pe-file>
+      #        </zip-file>
+      #      </artifact-configuration>
+      # ─────────────────────────────────────────────────────────────────
+      - name: Upload unsigned engine
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        id: upload-engine
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-keytech
+          path: build/keytech.exe
+          if-no-files-found: error
+
+      - name: Sign keytech.exe with SignPath
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
+          project-slug: "keytech"
+          signing-policy-slug: "release-signing"
+          artifact-configuration-slug: "windows-exe"
+          github-artifact-id: ${{ steps.upload-engine.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: "build/signed-engine"
+
+      - name: Use the signed engine
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        shell: msys2 {0}
+        run: |
+          ls -l build/signed-engine
+          cp build/signed-engine/keytech.exe build/keytech.exe
+          echo "Engine replaced with the signed build."
+
+      # ── Installer (embeds the exe built above) ────────────────────────
+      - name: Build standalone installer (KeytechSetup.exe)
+        shell: msys2 {0}
+        run: |
           cd installer
           windres installer.rc -O coff -o installer.res.o
-
-          # 4. Compile One-Click Standalone Installer
           g++ -std=c++17 -O2 \
             installer.cpp \
             installer.res.o \
@@ -53,27 +107,37 @@ jobs:
             -lgdiplus -lgdi32 -luser32 -lcomctl32 -lole32 -luuid -lurlmon -lshell32 \
             -static-libgcc -static-libstdc++ -static -mwindows
           cd ..
+          echo "Installer build complete."
 
-          echo "Build complete."
+      - name: Upload unsigned installer
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        id: upload-setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-keytech-setup
+          path: build/KeytechSetup.exe
+          if-no-files-found: error
 
-      # ── Code Signing Placeholder (SignPath) ───────────────────────────
-      # To enable code signing once SignPath Foundation application is approved:
-      # 1. Sign up at https://about.signpath.io/product/foss
-      # 2. Add repository secrets: SIGNPATH_API_TOKEN, SIGNPATH_ORG_ID
-      # 3. Uncomment this step to sign KeytechSetup.exe
-      # 4. Update the release asset upload path to the signed artifact
-      # ─────────────────────────────────────────────────────────────────
-      # - name: Sign KeytechSetup.exe with SignPath
-      #   uses: signpath/github-action-submit-signing-request@v1
-      #   with:
-      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }} # Secret configured in repo settings
-      #     organization-id: ${{ secrets.SIGNPATH_ORG_ID }} # Organization ID from SignPath dashboard
-      #     project-slug: "keytech" # Project slug registered in SignPath
-      #     signing-policy-slug: "release-signing" # Signing policy name configured in SignPath
-      #     artifact-configuration-slug: "exe"
-      #     github-artifact-id: "KeytechSetup.exe"
-      #     wait-for-completion: true
-      #     output-artifact-directory: "build/signed"
+      - name: Sign KeytechSetup.exe with SignPath
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
+          project-slug: "keytech"
+          signing-policy-slug: "release-signing"
+          artifact-configuration-slug: "windows-exe"
+          github-artifact-id: ${{ steps.upload-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: "build/signed-setup"
+
+      - name: Use the signed installer
+        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        shell: msys2 {0}
+        run: |
+          ls -l build/signed-setup
+          cp build/signed-setup/KeytechSetup.exe build/KeytechSetup.exe
+          echo "Installer replaced with the signed build."
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
