@@ -4,8 +4,8 @@
     sign and publish it.
 
 .DESCRIPTION
-    Bumps FILEVERSION/PRODUCTVERSION in resource.rc and installer/installer.rc,
-    commits that as "Release vX", pushes main, then creates and pushes the vX tag.
+    Bumps FILEVERSION/PRODUCTVERSION in resource.rc, commits that as
+    "Release vX", pushes main, then creates and pushes the vX tag.
 
     The tag starts .github/workflows/release.yml, which is now the only thing that
     builds release binaries: SignPath only signs artifacts produced by that workflow,
@@ -97,9 +97,7 @@ function Assert-Exit([string]$what) {
     if ($LASTEXITCODE -ne 0) { Fail "$what failed with exit code $LASTEXITCODE" }
 }
 
-# ---------------------------------------------------------------- version files
-# Both resource files carry the version, and the installer's copy was stale before
-# this script bumped it: the exe and the setup it ships should agree.
+# ---------------------------------------------------------------- version file
 function Update-RcVersion([string]$path, [string]$csvVersion, [string]$dottedVersion) {
     $text = Get-Content -Path $path -Raw
     $text = [regex]::Replace($text, '(FILEVERSION|PRODUCTVERSION)(\s+)[\d,]+', {
@@ -223,8 +221,7 @@ $owner = $Matches['owner']
 $repo = $Matches['repo']
 
 $rcPath = Join-Path $root 'resource.rc'
-$installerRcPath = Join-Path $root 'installer/installer.rc'
-foreach ($required in @($rcPath, $installerRcPath, (Join-Path $root '.github/workflows/release.yml'))) {
+foreach ($required in @($rcPath, (Join-Path $root 'installer/keytech.wxs'), (Join-Path $root '.github/workflows/release.yml'))) {
     if (-not (Test-Path $required)) { Fail "missing $required" }
 }
 
@@ -270,8 +267,6 @@ Step "Bumping to $newVersion"
 
 Update-RcVersion $rcPath $csvVersion $dottedVersion
 Write-Host "   resource.rc -> $dottedVersion"
-Update-RcVersion $installerRcPath $csvVersion $dottedVersion
-Write-Host "   installer/installer.rc -> $dottedVersion"
 
 $shippedReadme = Join-Path $root 'dist/README.txt'
 if (Test-Path $shippedReadme) {
@@ -284,7 +279,7 @@ if ($DryRun) {
     Write-Host ''
     Write-Host 'DRY RUN complete. The version files are modified locally;' -ForegroundColor Yellow
     Write-Host 'nothing was committed, tagged or published. Discard with:' -ForegroundColor Yellow
-    Write-Host '  git checkout -- resource.rc installer/installer.rc dist/README.txt' -ForegroundColor Yellow
+    Write-Host '  git checkout -- resource.rc dist/README.txt' -ForegroundColor Yellow
     exit 0
 }
 
@@ -298,9 +293,9 @@ $changelog = @(git log --no-merges --pretty=format:'- %s' $range 2>$null | Where
 Write-Host "   changes since ${previousTag}:"
 foreach ($line in $changelog) { Write-Host "     $line" }
 
-git add -- resource.rc installer/installer.rc dist/README.txt
+git add -- resource.rc dist/README.txt
 Assert-Exit 'git add'
-git commit -m "Release $tag" -m "Bump the resource and installer versions to $dottedVersion. The workflow builds, signs and publishes this tag; no binaries are produced locally."
+git commit -m "Release $tag" -m "Bump resource.rc to $dottedVersion. The workflow builds, signs and publishes the MSI and portable ZIP from this tag; no binaries are produced locally."
 Assert-Exit 'git commit'
 git push origin HEAD
 Assert-Exit 'git push'
@@ -350,7 +345,7 @@ $release = Invoke-RestMethod -Uri "$apiBase/releases/tags/$tag" -Headers $header
 $downloadBase = "https://github.com/$owner/$repo/releases/latest/download"
 
 $results = @{}
-foreach ($name in @('keytech-portable.zip', 'KeytechSetup.exe')) {
+foreach ($name in @('keytech-portable.zip', 'keytech-setup.msi')) {
     $asset = @($release.assets) | Where-Object { $_.name -eq $name } | Select-Object -First 1
     if (-not $asset) {
         Write-Host "   $name is missing from the $tag release" -ForegroundColor Red
@@ -388,6 +383,6 @@ Write-Host "RELEASED $tag" -ForegroundColor Green
 Write-Host "   page:      https://github.com/$owner/$repo/releases/tag/$tag"
 Write-Host "   run:       $runUrl"
 Write-Host "   portable:  $downloadBase/keytech-portable.zip"
-Write-Host "   installer: $downloadBase/KeytechSetup.exe"
+Write-Host "   installer: $downloadBase/keytech-setup.msi"
 Write-Host '   Signatures: both binaries are signed only if SIGNPATH_API_TOKEN and SIGNPATH_ORG_ID are set'
 Write-Host '   on the repository; without them the workflow still publishes, but unsigned.'

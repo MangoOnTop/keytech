@@ -4,7 +4,7 @@ Turns one keyboard into two Xbox 360 controllers, so two people can play local v
 
 ## Download
 
-- [KeytechSetup.exe](https://github.com/MangoOnTop/keytech/releases/latest/download/KeytechSetup.exe) — installs the app and the driver if it's missing.
+- [keytech-setup.msi](https://github.com/MangoOnTop/keytech/releases/latest/download/keytech-setup.msi) — installs the app with Start Menu and Desktop shortcuts. Install the ViGEmBus driver first.
 - [keytech-portable.zip](https://github.com/MangoOnTop/keytech/releases/latest/download/keytech-portable.zip) — extract and run `keytech.exe`.
 
 Both are unsigned, so SmartScreen asks for **More info → Run anyway**. If Smart App Control blocks them, build from source instead: install MSYS2 with `mingw-w64-x86_64-gcc`, download the ZIP, double-click `run.bat`.

@@ -51,16 +51,23 @@ jobs:
       # Runs only once the repo has the SIGNPATH_API_TOKEN secret, so the
       # workflow stays green before the application is approved.
       #
-      # The engine must be signed BEFORE the installer is compiled: the
-      # installer embeds ../build/keytech.exe as resource 101 RCDATA.
-      # Then the installer itself is signed as the outer binary.
+      # Order matters: keytech.exe is signed first, then the MSI is built
+      # around that signed exe, then the MSI itself is signed. Packages
+      # (ZIP, MSI) are built here, never uploaded from a developer machine.
       #
       # 1. Sign up at https://signpath.org/apply
       # 2. Add repository secrets: SIGNPATH_API_TOKEN, SIGNPATH_ORG_ID
-      # 3. Artifact configuration "windows-exe" (SignPath dashboard):
-      #      <artifact-configuration xmlns="signpath.io/artifact-configuration/v1">
+      # 3. Artifact configurations (SignPath dashboard):
+      #    "windows-exe":
+      #      <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
       #        <zip-file>
       #          <pe-file path="*.exe"><authenticode-sign/></pe-file>
+      #        </zip-file>
+      #      </artifact-configuration>
+      #    "windows-msi":
+      #      <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+      #        <zip-file>
+      #          <msi-file path="*.msi"><authenticode-sign/></msi-file>
       #        </zip-file>
       #      </artifact-configuration>
       # ─────────────────────────────────────────────────────────────────
@@ -94,31 +101,29 @@ jobs:
           cp build/signed-engine/keytech.exe build/keytech.exe
           echo "Engine replaced with the signed build."
 
-      # ── Installer (embeds the exe built above) ────────────────────────
-      - name: Build standalone installer (KeytechSetup.exe)
-        shell: msys2 {0}
-        run: |
-          cd installer
-          windres installer.rc -O coff -o installer.res.o
-          g++ -std=c++17 -O2 \
-            installer.cpp \
-            installer.res.o \
-            -o ../build/KeytechSetup.exe \
-            -lgdiplus -lgdi32 -luser32 -lcomctl32 -lole32 -luuid -lurlmon -lshell32 \
-            -static-libgcc -static-libstdc++ -static -mwindows
-          cd ..
-          echo "Installer build complete."
+      # ── Packages: portable ZIP + MSI, both wrapping the signed engine ──
+      - name: Install WiX Toolset (for the MSI)
+        shell: pwsh
+        run: choco install wixtoolset --no-progress -y
 
-      - name: Upload unsigned installer
+      - name: Package portable ZIP
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File package.ps1
+
+      - name: Build MSI (keytech-setup.msi)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File build-msi.ps1
+
+      - name: Upload unsigned MSI
         if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
-        id: upload-setup
+        id: upload-msi
         uses: actions/upload-artifact@v4
         with:
-          name: unsigned-keytech-setup
-          path: build/KeytechSetup.exe
+          name: unsigned-keytech-msi
+          path: dist/keytech-setup.msi
           if-no-files-found: error
 
-      - name: Sign KeytechSetup.exe with SignPath
+      - name: Sign keytech-setup.msi with SignPath
         if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
         uses: signpath/github-action-submit-signing-request@v3
         with:
@@ -126,29 +131,24 @@ jobs:
           organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
           project-slug: "keytech"
           signing-policy-slug: "release-signing"
-          artifact-configuration-slug: "windows-exe"
-          github-artifact-id: ${{ steps.upload-setup.outputs.artifact-id }}
+          artifact-configuration-slug: "windows-msi"
+          github-artifact-id: ${{ steps.upload-msi.outputs.artifact-id }}
           wait-for-completion: true
-          output-artifact-directory: "build/signed-setup"
+          output-artifact-directory: "dist/signed-msi"
 
-      - name: Use the signed installer
+      - name: Use the signed MSI
         if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
-        shell: msys2 {0}
-        run: |
-          ls -l build/signed-setup
-          cp build/signed-setup/KeytechSetup.exe build/KeytechSetup.exe
-          echo "Installer replaced with the signed build."
-
-      # ── Portable ZIP (built here, never uploaded from a developer machine) ──
-      - name: Package portable ZIP
         shell: pwsh
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File package.ps1
+        run: |
+          Get-ChildItem dist/signed-msi
+          Copy-Item dist/signed-msi/keytech-setup.msi dist/keytech-setup.msi -Force
+          Write-Host "MSI replaced with the signed build."
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            build/KeytechSetup.exe
+            dist/keytech-setup.msi
             dist/keytech-portable.zip
           generate_release_notes: true
           body: |
@@ -158,9 +158,9 @@ jobs:
 
             ---
 
-            ### 🚀 One-Click Download & Installation
-            - **[Download KeytechSetup.exe (One-Click Installer)](https://github.com/${{ github.repository }}/releases/latest/download/KeytechSetup.exe)**
-              *(Downloads and installs automatically with desktop icon and start menu shortcuts. No terminal needed!)*
+            ### 🚀 Installer
+            - **[Download keytech-setup.msi](https://github.com/${{ github.repository }}/releases/latest/download/keytech-setup.msi)**
+              *(Windows Installer package: installs to Program Files\KEYTECH, adds Start Menu and Desktop shortcuts, uninstalls from Installed Apps.)*
 
             ---
 
@@ -171,6 +171,6 @@ jobs:
             ---
 
             ### Requirements
-            1. Install the official [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases/latest) (one-time setup).
+            1. Install the official [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases/latest) first (one-time setup). The MSI checks for it and stops with a link if it is missing.
             2. Run `KEYTECH` before launching your game.
             3. Enjoy local versus mode in KOF XV, Street Fighter 6, Tekken 8, and more!

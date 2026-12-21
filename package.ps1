@@ -3,7 +3,8 @@
 # because a fresh ~0.7 MB blob on every rebuild would bloat the repository.
 #
 #   powershell -ExecutionPolicy Bypass -File package.ps1
-#   gh release upload v<version> dist/keytech-portable.zip --clobber
+# Release assets (portable ZIP + MSI from build-msi.ps1) are published by the
+# GitHub Actions workflow; this script only builds the ZIP.
 $ErrorActionPreference = 'Stop'
 
 $root = $PSScriptRoot
@@ -50,5 +51,3 @@ Remove-Item $stage -Recurse -Force
 
 $size = [math]::Round((Get-Item $zip).Length / 1MB, 2)
 Write-Output "PACKAGED dist/$name.zip ($size MB, version $version)"
-Write-Output "Attach it to the GitHub release (not to git):"
-Write-Output "  gh release upload v$version dist/$name.zip --clobber"

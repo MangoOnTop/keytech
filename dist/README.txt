@@ -123,7 +123,9 @@ Requires MinGW-w64 (MSYS2) with g++ on PATH.
   git clone https://github.com/MangoOnTop/keytech
   cd keytech
   build.bat
-The build writes build\keytech.exe and build\KeytechSetup.exe.
+The build writes build\keytech.exe. Optional packages:
+  powershell -File package.ps1     -> dist\keytech-portable.zip
+  powershell -File build-msi.ps1   -> dist\keytech-setup.msi (needs WiX v3)
 
 LICENSE
 -------

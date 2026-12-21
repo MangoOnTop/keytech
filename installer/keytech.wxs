@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  WiX source for the KEYTECH MSI (Windows Installer package).
+
+  Built by build-msi.ps1 with WiX Toolset v3 (candle + light). Variables:
+    $(var.Version)  X.Y.Z            from resource.rc
+    $(var.Root)     repository root  passed as -dRoot=...
+
+  Installs per machine into Program Files\KEYTECH, with Start Menu and Desktop
+  shortcuts, and registers in Add/Remove Programs.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="KEYTECH"
+           Language="1033"
+           Codepage="1252"
+           Version="$(var.Version)"
+           Manufacturer="MangoOnTop"
+           UpgradeCode="7B3E2C51-4A0D-4C8E-9F13-5D2E6A9B1C47">
+    <Package InstallerVersion="500"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Platform="x64"
+             Description="KEYTECH - dual virtual gamepad hub" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of KEYTECH is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="keytech.ico" SourceFile="$(var.Root)\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="keytech.ico" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/MangoOnTop/keytech" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/MangoOnTop/keytech" />
+
+    <!-- The app talks to the ViGEmBus kernel driver, so the MSI cannot run without it.
+         The service key's ImagePath value is the marker that the driver is installed.
+         On uninstall (Installed) the condition is skipped so files can be removed. -->
+    <Property Id="VIGEMBUSINSTALLED">
+      <RegistrySearch Id="ViGEmBusService" Root="HKLM"
+                      Key="SYSTEM\CurrentControlSet\Services\ViGEmBus"
+                      Name="ImagePath" Type="raw" Win64="yes" />
+    </Property>
+    <Condition Message="KEYTECH needs the ViGEmBus driver. Install it first, then run this installer again: https://github.com/nefarius/ViGEmBus/releases/latest">
+      Installed OR VIGEMBUSINSTALLED
+    </Condition>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="KEYTECH">
+          <Component Id="MainExecutable" Guid="*" Win64="yes">
+            <File Id="KEYTECH_EXE" Source="$(var.Root)\build\keytech.exe" KeyPath="yes">
+              <Shortcut Id="StartMenuShortcut" Directory="AppMenuFolder"
+                        Name="KEYTECH" Description="KEYTECH dual virtual gamepad hub"
+                        WorkingDirectory="INSTALLFOLDER" Icon="keytech.ico" Advertise="yes" />
+              <Shortcut Id="DesktopShortcut" Directory="DesktopFolder"
+                        Name="KEYTECH" Description="KEYTECH dual virtual gamepad hub"
+                        WorkingDirectory="INSTALLFOLDER" Icon="keytech.ico" Advertise="yes" />
+            </File>
+            <!-- Remove the Start Menu subfolder on uninstall (ICE64). -->
+            <RemoveFolder Id="RemoveAppMenuFolder" Directory="AppMenuFolder" On="uninstall" />
+          </Component>
+          <!-- One file per component: WiX only auto-generates component GUIDs
+               for single-file components. -->
+          <Component Id="ConfigFile" Guid="*" Win64="yes">
+            <File Id="CONFIG_JSON" Source="$(var.Root)\config.json" KeyPath="yes" />
+          </Component>
+          <Component Id="IconFile" Guid="*" Win64="yes">
+            <File Id="ICON_ICO" Source="$(var.Root)\icon.ico" KeyPath="yes" />
+          </Component>
+          <Component Id="ReadmeFile" Guid="*" Win64="yes">
+            <File Id="README_TXT" Source="$(var.Root)\dist\README.txt" KeyPath="yes" />
+          </Component>
+          <Component Id="LicenseFile" Guid="*" Win64="yes">
+            <File Id="LICENSE_TXT" Source="$(var.Root)\LICENSE" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="AppMenuFolder" Name="KEYTECH" />
+      </Directory>
+      <Directory Id="DesktopFolder" Name="Desktop" />
+    </Directory>
+
+    <Feature Id="ProductFeature" Title="KEYTECH" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="ConfigFile" />
+      <ComponentRef Id="IconFile" />
+      <ComponentRef Id="ReadmeFile" />
+      <ComponentRef Id="LicenseFile" />
+    </Feature>
+  </Product>
+</Wix>
