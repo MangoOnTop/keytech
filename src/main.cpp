@@ -3,6 +3,7 @@
 #include <iostream>
 #include <thread>
 #include <atomic>
+#include <mutex>
 #include <shellapi.h>
 #include <ViGEm/Client.h>
 #include "mapping.h"
@@ -21,6 +22,12 @@ static PVIGEM_TARGET g_pad2 = NULL;
 
 static HHOOK g_keyboardHook = NULL;
 static std::thread g_controllerThread;
+static std::mutex g_vigemMutex;
+
+// Posted by the worker thread once the ViGEmBus driver answers.
+#define WM_DRIVER_FOUND (WM_APP + 1)
+
+bool connectViGEm();
 
 // Window modes
 static RECT g_prevWindowRect = {100, 100, 960, 680};
@@ -87,10 +94,18 @@ LRESULT CALLBACK keyboardProc(int code, WPARAM wParam, LPARAM lParam) {
                     g_state.rebindingPlayer = -1;
                     g_state.rebindingButton = 0;
                     triggerToast(g_state, "Rebinding cancelled");
+                } else if (k->vkCode == VK_DELETE) {
+                    // Delete clears the binding
+                    setMapping(g_state.rebindingPlayer, g_state.rebindingButton, 0);
+                    saveUserConfig();
+                    triggerToast(g_state, "Binding cleared");
+                    g_state.rebindingPlayer = -1;
+                    g_state.rebindingButton = 0;
                 } else if (k->vkCode != VK_F9 && k->vkCode != VK_F10) {
                     setMapping(g_state.rebindingPlayer, g_state.rebindingButton, k->vkCode);
+                    saveUserConfig();
                     std::string kn = getKeyName(k->vkCode);
-                    triggerToast(g_state, "Mapped to " + kn + " — remember to save");
+                    triggerToast(g_state, "Mapped to " + kn);
                     g_state.rebindingPlayer = -1;
                     g_state.rebindingButton = 0;
                 }
@@ -130,13 +145,25 @@ LRESULT CALLBACK keyboardProc(int code, WPARAM wParam, LPARAM lParam) {
 
 // Dedicated 1000 Hz Low-Latency Background Controller Loop
 void controllerWorker() {
+    int reconnectTick = 0;
     while (g_running) {
+        // If the driver was installed while the app is running, pick it up on
+        // its own instead of making the user press a button.
+        if (!g_state.vigemConnected && ++reconnectTick >= 1000) {
+            reconnectTick = 0;
+            if (connectViGEm() && g_hwnd) {
+                PostMessage(g_hwnd, WM_DRIVER_FOUND, 0, 0);
+            }
+        }
+
         XUSB_REPORT reports[2] = {};
 
         if (g_state.active) {
             for (const Mapping& m : mappings) {
-                if (g_keyState[m.key]) {
-                    reports[m.player].wButtons |= m.button;
+                if (m.key != 0 && g_keyState[m.key]) {
+                    if (m.button == KEYTECH_BUTTON_LT) reports[m.player].bLeftTrigger = 255;
+                    else if (m.button == KEYTECH_BUTTON_RT) reports[m.player].bRightTrigger = 255;
+                    else reports[m.player].wButtons |= (WORD)m.button;
                 }
             }
         }
@@ -163,6 +190,7 @@ void controllerWorker() {
 }
 
 bool connectViGEm() {
+    std::lock_guard<std::mutex> lock(g_vigemMutex);
     if (g_vigemClient && g_pad1 && g_pad2) {
         g_state.vigemConnected = true;
         return true;
@@ -191,9 +219,9 @@ void openViGEmDownloadPage() {
 
 DWORD WINAPI driverRecheckWorker(LPVOID) {
     if (connectViGEm()) {
-        triggerToast(g_state, "Driver found — both gamepads are ready");
+        triggerToast(g_state, "ViGEmBus found. Both pads are ready.");
     } else {
-        triggerToast(g_state, "Not found yet. Finish the driver setup, then check again.", true);
+        triggerToast(g_state, "ViGEmBus not found yet. Install it, then check again.", true);
     }
     if (g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE);
     return 0;
@@ -237,16 +265,22 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 // Toggle F10 Overlay
                 toggleOverlayMode();
             } else if (LOWORD(wParam) == 1003) {
-                // Open the official ViGEmBus page — no silent download, no UAC surprise
+                // Open the official ViGEmBus page. Nothing is downloaded or run by the app.
                 openViGEmDownloadPage();
             } else if (LOWORD(wParam) == 1004) {
                 // Look again after the user has finished the driver setup
                 if (!g_state.vigemConnected) {
-                    triggerToast(g_state, "Looking for the driver…");
+                    triggerToast(g_state, "Looking for ViGEmBus...");
                     CreateThread(NULL, 0, driverRecheckWorker, NULL, 0, NULL);
                     InvalidateRect(hwnd, NULL, FALSE);
                 }
             }
+            return 0;
+        }
+
+        case WM_DRIVER_FOUND: {
+            triggerToast(g_state, "ViGEmBus found. Both pads are ready.");
+            InvalidateRect(hwnd, NULL, FALSE);
             return 0;
         }
 
@@ -307,6 +341,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 1; // Prevent flicker; rendering is double-buffered
 
         case WM_CLOSE: {
+            saveUserConfig();
             DestroyWindow(hwnd);
             return 0;
         }
@@ -327,9 +362,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     (void)hPrevInstance;
     (void)lpCmdLine;
 
-    // 1. Load Configurations
-    if (!loadConfig("config.json")) {
-        saveConfig("config.json");
+    // 1. Load Configurations (portable config.json next to the exe, or
+    //    %APPDATA%\KEYTECH\config.json for an installed copy)
+    if (!loadUserConfig()) {
+        saveUserConfig();
     }
 
     // 2. Initialize GDI+

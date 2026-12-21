@@ -23,7 +23,7 @@ struct AppState {
 
     // Interactive Key Rebinding state
     int rebindingPlayer = -1;         // -1 = none, 0 = P1, 1 = P2
-    WORD rebindingButton = 0;         // XUSB_GAMEPAD_*
+    DWORD rebindingButton = 0;        // XUSB_GAMEPAD_* or KEYTECH_BUTTON_*
     
     // Status feedback
     std::string toastMessage = "";

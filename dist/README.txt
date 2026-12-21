@@ -80,6 +80,10 @@ Default bindings (all of them can be changed in-app):
   LB / RB        O / L           Numpad 6 / 3
   Back / Start   R / E           Numpad . / Numpad 0
 
+LT, RT, L3 and R3 start unbound. Click a binding, press the
+new key, or press Delete to clear it. Esc cancels. Changes
+save straight away.
+
 WHAT IS IN THIS ZIP
 -------------------
   keytech.exe   the app (portable, no installer)
@@ -89,7 +93,9 @@ WHAT IS IN THIS ZIP
   LICENSE       MIT license
 
 Keep config.json next to keytech.exe. Delete it to reset
-every setting back to the defaults.
+every setting back to the defaults. When KEYTECH is installed
+with the MSI to Program Files, settings live in
+%APPDATA%\KEYTECH\config.json instead.
 
 TROUBLESHOOTING
 ---------------
@@ -114,7 +120,6 @@ PRIVACY
 -------
 No accounts, no telemetry, no background service. The app
 opens a browser page only when you click the driver link.
-Bindings live in config.json next to the exe.
 
 BUILD FROM SOURCE
 -----------------
@@ -125,7 +130,7 @@ Requires MinGW-w64 (MSYS2) with g++ on PATH.
   build.bat
 The build writes build\keytech.exe. Optional packages:
   powershell -File package.ps1     -> dist\keytech-portable.zip
-  powershell -File build-msi.ps1   -> dist\keytech-setup.msi (needs WiX v3)
+  powershell -File build-msi.ps1   -> dist\keytech-setup.msi (needs WiX v3)
 
 LICENSE
 -------

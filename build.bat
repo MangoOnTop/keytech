@@ -14,7 +14,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [2/2] Compiling KEYTECH Engine (Realistic Gamepads + Pro UI)...
+echo [2/2] Compiling KEYTECH Engine...
 g++ -std=c++17 -O2 ^
     -I third_party/ViGEmClient/include ^
     -I third_party/json ^

@@ -61,7 +61,7 @@ namespace C {
 
 static const float SIDEBAR_W = 208.0f;
 static const float PAD       = 26.0f;
-static const float ROW_H     = 30.0f;
+static const float ROW_H     = 25.0f;
 static const float BODY_TOP  = 96.0f;
 static const float CARD_RAD  = 12.0f;
 
@@ -385,8 +385,8 @@ static AppLayout computeLayout(int width, int height, const AppState& state) {
             }
         }
 
-        L.saveBtn = RectF((float)width - PAD - 138.0f, 28.0f, 138.0f, 34.0f);
-        L.resetBtn = RectF(L.saveBtn.X - 10.0f - 96.0f, 28.0f, 96.0f, 34.0f);
+        L.saveBtn = RectF((float)width - PAD - 88.0f, 28.0f, 88.0f, 34.0f);
+        L.resetBtn = RectF(L.saveBtn.X - 10.0f - 136.0f, 28.0f, 136.0f, 34.0f);
     } else if (state.currentTab == TAB_SETTINGS) {
         float y = BODY_TOP;
         L.segBox = RectF(L.cx + 132.0f, y + 60.0f, 4.0f * 74.0f + 6.0f, 36.0f);
@@ -584,10 +584,10 @@ static void drawSidebar(Graphics& g, int width, int height, const AppState& stat
     Font brandFont(L"Segoe UI", 14.0f, FontStyleBold, UnitPixel);
     Font captionFont(L"Segoe UI", 10.5f, FontStyleRegular, UnitPixel);
     text(g, L"Keytech", brandFont, RectF(58, 19, 130, 18), C::Text);
-    text(g, L"Gamepad hub", captionFont, RectF(58, 37, 130, 14), C::TextMuted);
+    text(g, L"Two pads, one keyboard", captionFont, RectF(58, 37, 142, 14), C::TextMuted);
 
     // Navigation
-    const wchar_t* labels[4] = { L"Live input", L"Key mapping", L"Settings", L"Help & safety" };
+    const wchar_t* labels[4] = { L"Live input", L"Key mapping", L"Settings", L"Help" };
     Font navFont(L"Segoe UI", 11.5f, FontStyleRegular, UnitPixel);
     Font navFontSel(L"Segoe UI", 11.5f, FontStyleBold, UnitPixel);
 
@@ -664,16 +664,16 @@ static void drawSidebar(Graphics& g, int width, int height, const AppState& stat
 // -------------------------------------------------------------
 static void drawPageHeader(Graphics& g, int width, const AppState& state, const AppLayout& L) {
     const wchar_t* title = L"Live input";
-    const wchar_t* subtitle = L"Buttons light up as you play. Your game still receives every keystroke.";
+    const wchar_t* subtitle = L"What each pad sends to the game right now.";
     if (state.currentTab == TAB_KEYBINDS) {
         title = L"Key mapping";
-        subtitle = L"Click any binding to change it. Press Esc to cancel.";
+        subtitle = L"Click a binding, then press the new key. Delete clears it. Esc cancels.";
     } else if (state.currentTab == TAB_SETTINGS) {
         title = L"Settings";
-        subtitle = L"Overlay appearance and application options.";
+        subtitle = L"Overlay and app options.";
     } else if (state.currentTab == TAB_HELP) {
-        title = L"Help & safety";
-        subtitle = L"Plain answers about the driver, your privacy and Windows warnings.";
+        title = L"Help";
+        subtitle = L"Driver, privacy and Windows warnings.";
     }
 
     Font titleFont(L"Segoe UI", 19.0f, FontStyleBold, UnitPixel);
@@ -682,8 +682,8 @@ static void drawPageHeader(Graphics& g, int width, const AppState& state, const 
     text(g, subtitle, subFont, RectF(L.cx, 52, L.cw - 180, 18), C::TextMuted);
 
     if (state.currentTab == TAB_KEYBINDS) {
-        drawButton(g, L.resetBtn, L"Reset", false, C::Accent, over(state, L.resetBtn));
-        drawButton(g, L.saveBtn, L"Save changes", true, C::Accent, over(state, L.saveBtn));
+        drawButton(g, L.resetBtn, L"Reset to defaults", false, C::Accent, over(state, L.resetBtn));
+        drawButton(g, L.saveBtn, L"Save", true, C::Accent, over(state, L.saveBtn));
         return;
     }
 
@@ -710,11 +710,11 @@ static void drawOverview(Graphics& g, int height, const AppState& state, const A
 
         Font f(L"Segoe UI", 11.5f, FontStyleBold, UnitPixel);
         Font fs(L"Segoe UI", 10.5f, FontStyleRegular, UnitPixel);
-        text(g, L"Gamepad driver not set up yet", f, RectF(b.X + 18, b.Y + 10, 290, 16), C::Text);
-        text(g, L"Needs ViGEmBus — free, Microsoft-signed, about a minute.", fs,
-             RectF(b.X + 18, b.Y + 30, 350, 16), C::TextSecond);
+        text(g, L"ViGEmBus driver missing", f, RectF(b.X + 18, b.Y + 10, 290, 16), C::Text);
+        text(g, L"Install it once from the official page. Free, signed by Microsoft, takes a minute.", fs,
+             RectF(b.X + 18, b.Y + 30, 420, 16), C::TextSecond);
 
-        drawButton(g, L.bannerPrimary, L"Open download page", true, C::P1, over(state, L.bannerPrimary));
+        drawButton(g, L.bannerPrimary, L"Get ViGEmBus", true, C::P1, over(state, L.bannerPrimary));
         drawButton(g, L.bannerSecondary, L"Check again", false, C::P1, over(state, L.bannerSecondary));
     }
 
@@ -737,7 +737,7 @@ static void drawOverview(Graphics& g, int height, const AppState& state, const A
 
         int pressed = 0;
         for (const auto& b : g_availableButtons) {
-            if (state.liveReports[p].wButtons & b.button) ++pressed;
+            if (isButtonPressed(state.liveReports[p], b.button)) ++pressed;
         }
         std::wstring chipText = pressed > 0
             ? std::to_wstring(pressed) + L" pressed"
@@ -766,10 +766,8 @@ static void drawOverview(Graphics& g, int height, const AppState& state, const A
     }
 
     Font footFont(L"Segoe UI", 10.5f, FontStyleRegular, UnitPixel);
-    text(g, L"1,000 Hz polling  ·  sub-millisecond latency", footFont,
-         RectF(L.cx, (float)height - 34.0f, L.cw * 0.6f, 16.0f), C::TextFaint);
-    text(g, L"F9 pauses input  ·  F10 shows the overlay", footFont,
-         RectF(L.cx, (float)height - 34.0f, L.cw, 16.0f), C::TextFaint, StringAlignmentFar);
+    text(g, L"F9 pauses the pads. F10 shows the overlay. Bindings save by themselves.", footFont,
+         RectF(L.cx, (float)height - 34.0f, L.cw, 16.0f), C::TextFaint);
 }
 
 // -------------------------------------------------------------
@@ -819,7 +817,7 @@ static void drawKeybinds(Graphics& g, int height, const AppState& state, const A
         float rowY = L.cardTop + 54.0f;
         for (size_t i = 0; i < g_availableButtons.size(); ++i) {
             const auto& b = g_availableButtons[i];
-            bool pressed = (state.liveReports[p].wButtons & b.button) != 0;
+            bool pressed = isButtonPressed(state.liveReports[p], b.button);
             bool rebinding = (state.rebindingPlayer == p && state.rebindingButton == b.button);
 
             if (pressed) {
@@ -866,7 +864,7 @@ static void drawSettings(Graphics& g, const AppState& state, const AppLayout& L)
     RectF c1(L.cx, y, L.cw, 148.0f);
     drawCard(g, c1);
     text(g, L"In-game overlay", titleFont, RectF(c1.X + 20, c1.Y + 16, c1.Width - 40, 18), C::Text);
-    text(g, L"How solid the overlay looks when it floats over your game.", bodyFont,
+    text(g, L"How solid the overlay looks over your game.", bodyFont,
          RectF(c1.X + 20, c1.Y + 36, c1.Width - 40, 16), C::TextMuted);
     text(g, L"Opacity", bodyFont, RectF(c1.X + 20, c1.Y + 60, 100, 36), C::TextSecond);
 
@@ -932,26 +930,26 @@ static void drawHelp(Graphics& g, const AppState& state, const AppLayout& L) {
     RectF c1(L.cx, BODY_TOP, L.cw, 126.0f);
     drawCard(g, c1);
     text(g, L"Is this safe?", titleFont, RectF(c1.X + 20, c1.Y + 16, c1.Width - 40, 18), C::Text);
-    bullet(c1, c1.Y + 46.0f, L"KEYTECH only creates two virtual Xbox controllers. It changes nothing else on your PC.");
-    bullet(c1, c1.Y + 76.0f, L"ViGEmBus is an open-source driver signed by Microsoft, used by players all over the world.");
+    bullet(c1, c1.Y + 46.0f, L"KEYTECH only creates two virtual Xbox controllers. It changes nothing else.");
+    bullet(c1, c1.Y + 76.0f, L"It needs ViGEmBus, a free open-source driver signed by Microsoft.");
 
     RectF c2(L.cx, BODY_TOP + 142.0f, L.cw, 126.0f);
     drawCard(g, c2);
     text(g, L"Your privacy", titleFont, RectF(c2.X + 20, c2.Y + 16, c2.Width - 40, 18), C::Text);
-    bullet(c2, c2.Y + 46.0f, L"No account, no analytics, no telemetry, no network. The app works completely offline.");
-    bullet(c2, c2.Y + 76.0f, L"Your bindings and overlay settings are stored in config.json next to the app.");
+    bullet(c2, c2.Y + 46.0f, L"No account, no telemetry, no network access. It works offline.");
+    bullet(c2, c2.Y + 76.0f, L"Bindings live in config.json next to Keytech, or in %APPDATA%\\KEYTECH when installed.");
 
     RectF c3(L.cx, BODY_TOP + 284.0f, L.cw, 150.0f);
     drawCard(g, c3);
     text(g, L"If Windows warns you", titleFont, RectF(c3.X + 20, c3.Y + 16, c3.Width - 40, 18), C::Text);
-    bullet(c3, c3.Y + 46.0f, L"SmartScreen flags small apps without a paid publisher certificate. Choose More info, then Run anyway.");
-    bullet(c3, c3.Y + 74.0f, L"Only run the driver installer from the official page below. KEYTECH never downloads anything itself.");
+    bullet(c3, c3.Y + 46.0f, L"SmartScreen asks about unsigned apps. Click More info, then Run anyway.");
+    bullet(c3, c3.Y + 74.0f, L"Get the ViGEmBus driver from the official page. KEYTECH never downloads or installs anything itself.");
 
     drawButton(g, L.helpCheck, L"Check again", false, C::P1, over(state, L.helpCheck));
-    drawButton(g, L.helpOpen, L"Open download page", true, C::P1, over(state, L.helpOpen));
+    drawButton(g, L.helpOpen, L"Get ViGEmBus", true, C::P1, over(state, L.helpOpen));
 
     Font footFont(L"Segoe UI", 10.5f, FontStyleRegular, UnitPixel);
-    text(g, L"Free and open source  ·  Windows 10 & 11", footFont,
+    text(g, L"Free and open source. Windows 10 and 11.", footFont,
          RectF(L.cx, c3.Y + c3.Height + 26.0f, L.cw, 16.0f), C::TextFaint);
 }
 
@@ -1185,10 +1183,10 @@ void handleUIMouseDown(HWND hwnd, int x, int y, AppState& state) {
         }
 
         if (L.saveBtn.Contains((REAL)x, (REAL)y)) {
-            if (saveConfig("config.json")) {
-                triggerToast(state, "Saved — your bindings are kept on this PC");
+            if (saveUserConfig()) {
+                triggerToast(state, "Saved. Bindings take effect right away.");
             } else {
-                triggerToast(state, "Couldn't save — the app folder may be read-only", true);
+                triggerToast(state, "Could not save config.json", true);
             }
             InvalidateRect(hwnd, NULL, FALSE);
             return;
@@ -1210,8 +1208,8 @@ void handleUIMouseDown(HWND hwnd, int x, int y, AppState& state) {
             if (L.seg[i].Contains((REAL)x, (REAL)y)) {
                 state.overlayOpacity = opacities[i];
                 g_overlayOpacity = opacities[i];
-                saveConfig("config.json");
-                triggerToast(state, "Overlay opacity updated — remembered for next time");
+                saveUserConfig();
+                triggerToast(state, "Overlay opacity saved");
                 InvalidateRect(hwnd, NULL, FALSE);
                 return;
             }

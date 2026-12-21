@@ -18,6 +18,10 @@ const std::vector<ButtonMeta> g_availableButtons = {
     {XUSB_GAMEPAD_Y,              "Y",     "Button Y"},
     {XUSB_GAMEPAD_LEFT_SHOULDER,  "LB",    "Bumper LB"},
     {XUSB_GAMEPAD_RIGHT_SHOULDER, "RB",    "Bumper RB"},
+    {KEYTECH_BUTTON_LT,           "LT",    "Trigger LT"},
+    {KEYTECH_BUTTON_RT,           "RT",    "Trigger RT"},
+    {XUSB_GAMEPAD_LEFT_THUMB,     "L3",    "Stick L3"},
+    {XUSB_GAMEPAD_RIGHT_THUMB,    "R3",    "Stick R3"},
     {XUSB_GAMEPAD_BACK,           "BACK",  "Back / Select"},
     {XUSB_GAMEPAD_START,          "START", "Start / Menu"},
 };
@@ -166,7 +170,7 @@ bool hasDuplicates() {
     return !getDuplicateKeys().empty();
 }
 
-int getKeyForButton(int player, WORD button) {
+int getKeyForButton(int player, DWORD button) {
     for (const Mapping& m : mappings) {
         if (m.player == player && m.button == button) {
             return m.key;
@@ -175,7 +179,13 @@ int getKeyForButton(int player, WORD button) {
     return 0;
 }
 
-void setMapping(int player, WORD button, int newKey) {
+bool isButtonPressed(const XUSB_REPORT& report, DWORD button) {
+    if (button == KEYTECH_BUTTON_LT) return report.bLeftTrigger > 40;
+    if (button == KEYTECH_BUTTON_RT) return report.bRightTrigger > 40;
+    return (report.wButtons & (WORD)button) != 0;
+}
+
+void setMapping(int player, DWORD button, int newKey) {
     for (Mapping& m : mappings) {
         if (m.player == player && m.button == button) {
             m.key = newKey;
@@ -241,4 +251,44 @@ bool saveConfig(const string& path) {
     if (!file) return false;
     file << data.dump(2);
     return true;
+}
+
+// ---------------------------------------------------------------- config path
+static std::string exeFolder() {
+    char path[MAX_PATH] = {};
+    DWORD len = GetModuleFileNameA(NULL, path, MAX_PATH);
+    std::string full(path, len);
+    size_t slash = full.find_last_of("\\/");
+    return slash == std::string::npos ? std::string(".") : full.substr(0, slash);
+}
+
+std::string getConfigPath() {
+    // Portable copy (or dev build): write next to the exe if that folder allows it.
+    // Probe with an append-mode open, which creates an empty file if needed and
+    // fails on read-only folders such as Program Files.
+    std::string beside = exeFolder() + "\\config.json";
+    HANDLE h = CreateFileA(beside.c_str(), FILE_APPEND_DATA,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE) {
+        CloseHandle(h);
+        return beside;
+    }
+
+    // Installed copy: keep settings in the user's own profile.
+    char appdata[MAX_PATH] = {};
+    if (GetEnvironmentVariableA("APPDATA", appdata, MAX_PATH) == 0) {
+        return "config.json";
+    }
+    std::string dir = std::string(appdata) + "\\KEYTECH";
+    CreateDirectoryA(dir.c_str(), NULL);
+    return dir + "\\config.json";
+}
+
+bool loadUserConfig() {
+    return loadConfig(getConfigPath());
+}
+
+bool saveUserConfig() {
+    return saveConfig(getConfigPath());
 }
