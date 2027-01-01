@@ -125,7 +125,9 @@ function Wait-WorkflowRun([string]$tag, [datetime]$pushedAt) {
     while ($true) {
         try {
             $run = Get-RunForTag $tag
-            if ($run -and [datetime]$run.created_at -ge $pushedAt.AddMinutes(-3)) {
+            # created_at is UTC and $pushedAt is local time, so compare both as UTC.
+            $runCreatedUtc = [datetimeoffset]::Parse("$($run.created_at)", [System.Globalization.CultureInfo]::InvariantCulture).UtcDateTime
+            if ($run -and $runCreatedUtc -ge $pushedAt.ToUniversalTime().AddMinutes(-3)) {
                 $seen = $run
                 if ($run.status -ne $lastStatus) {
                     Write-Host "   run $($run.id): $($run.status)"
