@@ -1,5 +1,8 @@
 name: Build & Release
 
+permissions:
+  contents: write
+
 on:
   push:
     tags:
@@ -9,6 +12,13 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+
+    # Signing runs only once the repository has these two secrets. They are
+    # copied into env because a step "if:" cannot read the secrets context
+    # directly (GitHub rejects the whole workflow if it does).
+    env:
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
 
     steps:
       - name: Checkout (with submodules)
@@ -72,7 +82,7 @@ jobs:
       #      </artifact-configuration>
       # ─────────────────────────────────────────────────────────────────
       - name: Upload unsigned engine
-        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        if: ${{ env.SIGNPATH_API_TOKEN != '' }}
         id: upload-engine
         uses: actions/upload-artifact@v4
         with:
@@ -81,7 +91,7 @@ jobs:
           if-no-files-found: error
 
       - name: Sign keytech.exe with SignPath
-        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        if: ${{ env.SIGNPATH_API_TOKEN != '' }}
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -94,7 +104,7 @@ jobs:
           output-artifact-directory: "build/signed-engine"
 
       - name: Use the signed engine
-        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        if: ${{ env.SIGNPATH_API_TOKEN != '' }}
         shell: msys2 {0}
         run: |
           ls -l build/signed-engine
@@ -115,7 +125,7 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File build-msi.ps1
 
       - name: Upload unsigned MSI
-        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        if: ${{ env.SIGNPATH_API_TOKEN != '' }}
         id: upload-msi
         uses: actions/upload-artifact@v4
         with:
@@ -124,7 +134,7 @@ jobs:
           if-no-files-found: error
 
       - name: Sign keytech-setup.msi with SignPath
-        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        if: ${{ env.SIGNPATH_API_TOKEN != '' }}
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -137,7 +147,7 @@ jobs:
           output-artifact-directory: "dist/signed-msi"
 
       - name: Use the signed MSI
-        if: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        if: ${{ env.SIGNPATH_API_TOKEN != '' }}
         shell: pwsh
         run: |
           Get-ChildItem dist/signed-msi
